@@ -15,8 +15,14 @@
 # Job layout (least privilege; no secret or write-scoped token ever reaches
 # build/test code):
 #   gate          — validate tag + decide build / skip / repair (contents: read)
-#   build         — tests, two clean builds + payload comparison, DMG, ZIP and
-#                   SPDX SBOM (contents: read, credential-free checkout, no secrets)
+#   preflight     — fresh-release prerequisites on Ubuntu before any scarce
+#                   arm64 runner: CHANGELOG, feed ordering, Info.plist and
+#                   SPARKLE_EDDSA_KEY/SUPublicEDKey match (only that key in the
+#                   validation step; contents: read)
+#   build         — minimal arm64 job: tests, two clean builds + payload
+#                   comparison, upload app bundle (contents: read, no secrets)
+#   package       — Intel macOS: verify app bundle, build DMG, Sparkle ZIP,
+#                   SPDX SBOM (contents: read, no secrets)
 #   scan          — VirusTotal scan (only VIRUSTOTAL_API_KEY in its step env)
 #   attest        — Sigstore provenance for DMG, ZIP and SBOM (OIDC/attestations)
 #   sign          — Sparkle appcast signing (only SPARKLE_EDDSA_KEY in its step)
@@ -104,8 +110,75 @@ jobs:
           fi
           printf 'proceed=%s\nrepair=%s\n' "$PROCEED" "$REPAIR" >> "$GITHUB_OUTPUT"
 
-  build:
+  preflight:
     needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate fresh-release prerequisites
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+        run: |
+          set -euo pipefail
+          NOTES="$(awk -v hdr="## [$VERSION]" '
+              index($0, hdr) == 1 { in_section = 1; next }
+              in_section && substr($0, 1, 3) == "## " { exit }
+              in_section
+            ' CHANGELOG.md)"
+          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+            echo "error: no CHANGELOG.md section found for [$VERSION]" >&2
+            exit 1
+          fi
+          grep -q 'MAGSLEEP_VERSION' packaging/Info.plist || {
+            echo "error: packaging/Info.plist is missing the MAGSLEEP_VERSION placeholder" >&2
+            exit 1
+          }
+          grep -q 'MAGSLEEP_BUILD' packaging/Info.plist || {
+            echo "error: packaging/Info.plist is missing the MAGSLEEP_BUILD placeholder" >&2
+            exit 1
+          }
+          if [ -z "${SPARKLE_EDDSA_KEY:-}" ]; then
+            echo "error: SPARKLE_EDDSA_KEY secret is not set" >&2
+            exit 1
+          fi
+          python3 scripts/verify-sparkle-key.py packaging/Info.plist
+          APPCAST_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/magsleep-appcast.XXXXXX")"
+          trap 'rm -f "$APPCAST_FILE"' EXIT
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/appcast/appcast.xml?ref=master" \
+            > "$APPCAST_FILE"
+          EXPECTED_BUILD="$(python3 - <<'PY'
+          import datetime, subprocess
+          stamp = int(subprocess.check_output(
+              ["git", "show", "-s", "--format=%ct", "HEAD"], text=True
+          ).strip())
+          print(datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).strftime("%Y%m%d%H%M%S"))
+          PY
+          )"
+          python3 - "$APPCAST_FILE" "$EXPECTED_BUILD" <<'PY'
+          import re, sys
+          data = open(sys.argv[1], encoding="utf-8").read()
+          expected = int(sys.argv[2])
+          versions = [int(v) for v in re.findall(r"<sparkle:version>\s*([0-9]+)\s*</sparkle:version>", data)]
+          if versions and expected <= max(versions):
+              raise SystemExit(
+                  f"error: commit-time CFBundleVersion {expected} is not strictly greater than "
+                  f"the newest appcast sparkle:version {max(versions)}"
+              )
+          print(f"CFBundleVersion {expected} advances past the appcast (newest was {max(versions) if versions else 'none'})")
+          PY
+
+  build:
+    needs: [gate, preflight]
     if: needs.gate.outputs.proceed == 'true'
     # Pinned runner (not macos-latest) so the toolchain/linker are stable, and
     # build-app.sh derives CFBundleVersion + build-info from the commit only,
@@ -126,7 +199,16 @@ jobs:
       - name: Install Blood 0.0.25
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
+          for attempt in 1 2 3; do
+            if curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "error: Blood install failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 5
+          done
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.blood/bin:$PATH"
           blood --version | grep -q '0\.0\.25'
@@ -152,6 +234,15 @@ jobs:
             done
           fi
 
+      - name: Upload Blood test log
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-test-log
+          path: ${{ runner.temp }}/blood-test.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Verify the approved reproducibility claim on the .app payload only:
       # two clean builds of this commit must yield the same files, symlinks,
@@ -186,33 +277,65 @@ jobs:
           fi
           echo "reproducible .app payload: two clean builds matched (commit $(git rev-parse --short HEAD))"
 
-      # CFBundleVersion is commit-time-derived; refuse to ship unless it is
-      # strictly newer than every sparkle:version already in the tag's appcast
-      # (the prior published feed). The 14-digit stamp compares numerically.
-      - name: Verify CFBundleVersion advances past the appcast
+      - name: Archive built app bundle
         run: |
           set -euo pipefail
-          BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/MagSleep.app/Contents/Info.plist)"
-          if ! [[ "$BUILT" =~ ^[0-9]+$ ]]; then
-            echo "error: built CFBundleVersion '$BUILT' is not numeric" >&2
+          codesign --verify --deep --strict dist/MagSleep.app
+          ditto -c -k --sequesterRsrc --keepParent dist/MagSleep.app "$RUNNER_TEMP/MagSleep.app.zip"
+
+      - name: Upload app bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-bundle
+          path: ${{ runner.temp }}/MagSleep.app.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  package:
+    needs: [gate, build]
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: macos-26-intel
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-bundle
+          path: ${{ runner.temp }}
+
+      - name: Verify and extract app bundle
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          ditto -x -k "$RUNNER_TEMP/MagSleep.app.zip" dist
+          rm -f "$RUNNER_TEMP/MagSleep.app.zip"
+          test -d dist/MagSleep.app
+          codesign --verify --deep --strict dist/MagSleep.app
+          ACTUAL_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/MagSleep.app/Contents/Info.plist)"
+          if [ "$ACTUAL_VERSION" != "$VERSION" ]; then
+            echo "error: built app version '$ACTUAL_VERSION' does not match tag version '$VERSION'" >&2
             exit 1
           fi
-          PREV="$(python3 - <<'PY'
-          import re, sys
-          try:
-              data = open("appcast/appcast.xml", encoding="utf-8").read()
-          except FileNotFoundError:
-              print("")
-              sys.exit(0)
-          versions = [int(v) for v in re.findall(r"<sparkle:version>\s*([0-9]+)\s*</sparkle:version>", data)]
-          print(max(versions) if versions else "")
+          EXPECTED_BUILD="$(python3 - <<'PY'
+          import datetime, subprocess
+          stamp = int(subprocess.check_output(
+              ["git", "show", "-s", "--format=%ct", "HEAD"], text=True
+          ).strip())
+          print(datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).strftime("%Y%m%d%H%M%S"))
           PY
           )"
-          if [ -n "$PREV" ] && [ "$BUILT" -le "$PREV" ]; then
-            echo "error: built CFBundleVersion $BUILT is not strictly greater than the newest appcast sparkle:version $PREV" >&2
+          ACTUAL_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/MagSleep.app/Contents/Info.plist)"
+          if [ "$ACTUAL_BUILD" != "$EXPECTED_BUILD" ]; then
+            echo "error: built CFBundleVersion '$ACTUAL_BUILD' does not match commit-time value '$EXPECTED_BUILD'" >&2
             exit 1
           fi
-          echo "CFBundleVersion $BUILT advances past the appcast (newest was ${PREV:-none})"
 
       - name: Build DMG
         env:
@@ -227,10 +350,9 @@ jobs:
           set -euo pipefail
           ditto -c -k --sequesterRsrc --keepParent dist/MagSleep.app "dist/MagSleep-$VERSION.zip"
 
-      # SBOM of the shipped app bundle, produced after the build. No token is
-      # passed to the action (upload/release-asset features disabled); the
-      # artifact is uploaded explicitly below, attested, and attached to the
-      # release by the publish job.
+      # SBOM of the shipped app bundle. No token is passed to the action
+      # (upload/release-asset features disabled); the artifact is uploaded
+      # explicitly below, attested, and attached to the release by publish.
       - name: Generate SPDX SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -251,19 +373,10 @@ jobs:
             dist/MagSleep-${{ needs.gate.outputs.version }}.zip
             dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
           if-no-files-found: error
-          retention-days: 1
-
-      # The signing job runs no build code; it consumes this Sparkle tool.
-      - name: Upload Sparkle signing tool
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sparkle-tools
-          path: .build/sparkle/bin/generate_appcast
-          if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
   scan:
-    needs: [gate, build]
+    needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: macos-26-intel
     permissions:
@@ -337,7 +450,7 @@ jobs:
           printf 'permalink=%s\n' "$PERMALINK" >> "$GITHUB_OUTPUT"
 
   attest:
-    needs: [gate, build]
+    needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -363,7 +476,7 @@ jobs:
             dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
 
   sign:
-    needs: [gate, build]
+    needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: macos-26-intel
     permissions:
@@ -377,16 +490,18 @@ jobs:
         with:
           name: release-artifacts
           path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sparkle-tools
-          path: .build/sparkle/bin
+
+      # Fetch the pinned Sparkle tool on this abundant Intel runner instead of
+      # depending on an extra artifact uploaded by the scarce arm64 build job.
+      - name: Fetch Sparkle generate_appcast (no secrets)
+        run: scripts/fetch-sparkle.sh
 
       # Sign the appcast with the SPARKLE_EDDSA_KEY secret (piped via
       # --ed-key-file - so the key never lands in a file or the process list),
       # seeded from the committed appcast so prior entries are kept. Shared
       # signing logic + guards (URL rewrite, EdDSA-signature assertion) live
-      # in scripts/sign-appcast.sh. This is the only step that sees the key.
+      # in scripts/sign-appcast.sh. Only this step (and the preflight key
+      # validation) sees the key.
       - name: Sign Sparkle appcast
         env:
           SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
@@ -428,10 +543,10 @@ jobs:
           name: signed-appcast
           path: appcast-staging/appcast.xml
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
   publish:
-    needs: [gate, build, scan, attest, sign]
+    needs: [gate, package, scan, attest, sign]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -620,7 +735,7 @@ jobs:
           name: sparkle-repair-tools
           path: .build/sparkle/bin/generate_appcast
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
   repair-sign:
     needs: [gate, repair-tools]
@@ -677,7 +792,7 @@ jobs:
           name: repaired-appcast
           path: appcast-repair/appcast.xml
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
 
   repair-commit:
     needs: [gate, repair-sign]

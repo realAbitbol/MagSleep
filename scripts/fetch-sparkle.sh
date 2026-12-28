@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 archive="$tmp/Sparkle-${SPARKLE_VERSION}.tar.xz"
 
 echo "fetching Sparkle $SPARKLE_VERSION"
-curl -fsSL "$SPARKLE_URL" -o "$archive"
+curl -fsSL --retry 5 --retry-delay 2 "$SPARKLE_URL" -o "$archive"
 actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
 if [ "$actual" != "$SPARKLE_SHA256" ]; then
     echo "error: Sparkle archive checksum mismatch (got $actual, expected $SPARKLE_SHA256)" >&2
