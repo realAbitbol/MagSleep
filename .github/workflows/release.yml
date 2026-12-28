@@ -112,7 +112,7 @@ jobs:
     # so the .app payload is reproducible for a given commit + runner. The
     # DMG/ZIP container timestamps are outside that reproducibility claim;
     # provenance is also anchored by the Sigstore attestation job.
-    runs-on: macos-15
+    runs-on: xcode-27
     permissions:
       contents: read
     steps:
