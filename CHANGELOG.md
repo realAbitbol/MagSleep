@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.1] - 2026-12-28
+
+### Fixed
+
+- **Helper updates from the Blood app now work**: `install-helper.sh` was called with only the helper revision instead of the required `<resources-dir> <user> <revision>` arguments, so the installer treated the revision as the resources directory and failed the bundle integrity check. The app now passes the bundle resources path, the current user, and the bundled helper revision, and surfaces the installer's stderr in failure alerts instead of a generic error.
+
 ## [1.4.0] - 2026-12-28
 
 ### Changed

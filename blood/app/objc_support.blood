@@ -67,6 +67,7 @@ priv extern service FoundationRaw {
     @objc("boolForKey:") fn defaults_bool(obj: ObjH, key: ObjH) -> u8
     @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
     @objc("removePersistentDomainForName:") fn defaults_remove_domain(obj: ObjH, domain: ObjH)
+    fn ns_user_name() -> ObjH = "NSUserName";
 }
 
 priv extern service AppKitRaw {
@@ -382,6 +383,10 @@ pub fn bundle_resource_path() -> str needs { FoundationRaw, std.mem.Arena } {
     }
 }
 
+pub fn current_user_name() -> str needs { FoundationRaw, std.mem.Arena } {
+    objc_to_str(FoundationRaw.ns_user_name())
+}
+
 pub fn app_version() -> str needs { FoundationRaw, std.mem.Arena } {
     let key = nsstring_static("CFBundleShortVersionString")
     match FoundationRaw.info_key(main_bundle(), key) {
@@ -396,9 +401,11 @@ pub fn app_version() -> str needs { FoundationRaw, std.mem.Arena } {
     "0.0.0"
 }
 
-pub fn run_applescript(command: str, args: Vec<str>) -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys } {
+pub fn run_applescript(command: str, args: Vec<str>) -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys } {
     let result = magsleep.core.run_bounded_process(command, args, 180.0)
-    result.termination_status == 0 && !result.timed_out
+    let ok = result.termination_status == 0 && !result.timed_out
+    let detail = if result.timed_out { "osascript timed out" } else { std.bytes.to_str(result.stderr.view_of()) ?? "" }
+    (ok, detail.trim())
 }
 
 pub fn quote_shell(part: str) -> str {
@@ -409,12 +416,12 @@ pub fn quote_applescript(text: str) -> str {
     text.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
-pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
     let script_path = "${bundle_resource_path()}/$script_name"
     if !magsleep.core.path_exists(script_path) {
-        return false
+        return (false, "helper script missing from app bundle")
     }
-    let shell = quote_shell(script_path)
+    let shell = "/bin/bash ${quote_shell(script_path)}"
     for arg in extra_args {
         shell.push(" ")
         shell.push(quote_shell(arg))

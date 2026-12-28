@@ -5,6 +5,16 @@ pub fn show_error(message: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena 
     show_alert("MagSleep", message, true)
 }
 
+pub fn failure_message(state: AppContext, fallback: str) -> str needs { FoundationRaw, std.mem.Arena } {
+    if state.error_text.some() {
+        let detail = objc_to_str(state.error_text).trim()
+        if detail.len() > 0 {
+            return "${fallback}: $detail"
+        }
+    }
+    fallback.clone()
+}
+
 pub fn show_reconnect_prompt() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
     confirm_alert(RECONNECT_TITLE, RECONNECT_INFO, "Reconnect", "Later")
 }
@@ -46,7 +56,8 @@ pub fn percent_encode(text: str) -> str {
 pub fn run_install_flow(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
     state.is_installing = true
     state = apply_menu_state(mut state)
-    let script_ok = run_install_script()
+    let (script_ok, script_error) = run_install_script()
+    state.error_text = if script_ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
     let reachable = script_ok
     if script_ok {
         reachable = confirm_connection()
@@ -59,7 +70,8 @@ pub fn run_install_flow(mut state: AppContext) -> (AppContext, bool) needs { mag
 pub fn run_install_flow_no_confirm(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
     state.is_installing = true
     state = apply_menu_state(mut state)
-    let script_ok = run_install_script()
+    let (script_ok, script_error) = run_install_script()
+    state.error_text = if script_ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
     state.is_installing = false
     state = refresh_state(mut state, true)
     (state, script_ok)
@@ -68,7 +80,8 @@ pub fn run_install_flow_no_confirm(mut state: AppContext) -> (AppContext, bool) 
 pub fn run_uninstall_flow(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
     state.is_installing = true
     state = apply_menu_state(mut state)
-    let ok = run_uninstall_script()
+    let (ok, script_error) = run_uninstall_script()
+    state.error_text = if ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
     state.is_installing = false
     state = refresh_state(mut state, true)
     (state, ok)
@@ -301,7 +314,7 @@ pub fn onboarding_install_action(mut state: AppContext) -> AppContext needs {
     let (next, installed) = run_install_flow(mut state)
     state = next
     let ok = installed
-    let failure = "Could not install the helper. Check that you entered an administrator password."
+    let failure = if state.error_text.some() { failure_message(state, "Could not install the helper") } else { "Could not install the helper. Check that you entered an administrator password." }
     if ok {
         if launch_choice && state.can_manage_launch_at_login {
             match set_launch_at_login(true) {
@@ -458,11 +471,11 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
                     let (retry, retry_ok) = run_install_flow(mut state)
                     state = retry
                     if !retry_ok {
-                        show_error("Failed to reinstall helper.")
+                        show_error(failure_message(state, "Failed to reinstall helper."))
                     }
                 }
             } else {
-                show_error("Failed to update helper.")
+                show_error(failure_message(state, "Failed to update helper."))
             }
         }
         return state
@@ -489,7 +502,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
             remove_preferences_domain()
             terminate_app()
         } else {
-            show_error("Failed to uninstall MagSleep.")
+            show_error(failure_message(state, "Failed to uninstall MagSleep"))
         }
         return state
     }
@@ -584,7 +597,7 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
             let (next, ok) = run_install_flow(mut state)
             state = next
             if !ok {
-                show_error("Failed to update helper.")
+                show_error(failure_message(state, "Failed to update helper."))
             }
         }
     }
@@ -639,7 +652,7 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
                     let (next, ok) = run_install_flow(mut state)
                     state = next
                     if !ok {
-                        show_error("Failed to reinstall helper.")
+                        show_error(failure_message(state, "Failed to reinstall helper."))
                     }
                 }
             }

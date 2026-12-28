@@ -15,14 +15,19 @@ pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys 
     }
 }
 
-pub fn run_install_script() -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn run_install_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
     let args = Vec.new()
+    args.push(bundle_resource_path())
+    args.push(current_user_name())
     args.push(bundled_revision())
     run_privileged_script("install-helper.sh", args)
 }
 
-pub fn run_uninstall_script() -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
-    run_privileged_script("uninstall-helper.sh", Vec.new())
+pub fn run_uninstall_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+    let args = Vec.new()
+    args.push(bundle_resource_path())
+    args.push(current_user_name())
+    run_privileged_script("uninstall-helper.sh", args)
 }
 
 pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Host } {
