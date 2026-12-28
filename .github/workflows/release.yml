@@ -139,8 +139,19 @@ jobs:
       # Mirrors `make release`: nothing is published unless tests pass.
       - name: Run tests
         run: |
+          set -o pipefail
           export PATH="$HOME/.blood/bin:$PATH"
-          blood test
+          blood test 2>&1 | tee "$RUNNER_TEMP/blood-test.log"
+
+      - name: Report Blood test failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/blood-test.log" ]; then
+            tail -n 20 "$RUNNER_TEMP/blood-test.log" | while IFS= read -r line; do
+              echo "::error title=blood test::$line"
+            done
+          fi
+
 
       # Verify the approved reproducibility claim on the .app payload only:
       # two clean builds of this commit must yield the same files, symlinks,
