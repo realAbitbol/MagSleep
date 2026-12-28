@@ -1,0 +1,310 @@
+namespace magsleep.core
+
+pub const RESPONSE_FALLBACK_LINE: str = "{\"id\":\"\",\"ok\":false,\"config\":null,\"error\":\"internal error\"}\n"
+
+@derive(Eq, Show)
+pub struct SocketRequest {
+    pub id: str
+    pub cmd: str
+}
+
+@derive(Eq, Show)
+pub struct SocketResponse {
+    pub id: str
+    pub ok: bool
+    pub config: Option<DaemonConfig>
+    pub error: Option<str>
+}
+
+pub fn SocketResponse.new(
+    move id: str,
+    ok: bool,
+    config: Option<DaemonConfig>,
+    move error: Option<str>,
+) -> SocketResponse {
+    SocketResponse { id: id, ok: ok, config: config, error: error }
+}
+
+pub fn SocketRequest.new(move id: str, move cmd: str) -> SocketRequest {
+    SocketRequest { id: id, cmd: cmd }
+}
+
+priv const HEX_UPPER: str = "0123456789ABCDEF"
+
+priv fn push_json_string(mut out: std.text.Builder, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c < 0x20 {
+            out.push_str("\\u00")
+            out.push_byte(HEX_UPPER.byte((c >> 4).to_u64()))
+            out.push_byte(HEX_UPPER.byte((c & 0x0f).to_u64()))
+        } else {
+            // Protocol fields are ASCII; pass non-ASCII UTF-8 bytes through.
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+priv fn push_config_json(mut out: std.text.Builder, config: DaemonConfig) {
+    out.push_str("{\"mode\":")
+    push_json_string(mut out, config.mode.raw_value())
+    out.push_str(",\"enabled\":")
+    out.push_bool(config.enabled)
+    out.push_str(",\"nightScheduleEnabled\":")
+    out.push_bool(config.night_schedule_enabled)
+    out.push_byte('}')
+}
+
+pub fn encode_request_line(req: SocketRequest) -> str {
+    let out = std.text.Builder.with_capacity(128)
+    out.push_str("{\"id\":")
+    push_json_string(mut out, req.id)
+    out.push_str(",\"cmd\":")
+    push_json_string(mut out, req.cmd)
+    out.push_str("}\n")
+    out.finish()
+}
+
+pub fn SocketResponse.encode_line(resp: SocketResponse) -> str {
+    let out = std.text.Builder.with_capacity(256)
+    out.push_str("{\"id\":")
+    push_json_string(mut out, resp.id)
+    out.push_str(",\"ok\":")
+    out.push_bool(resp.ok)
+    match resp.config {
+        .Some(cfg) => {
+            out.push_str(",\"config\":")
+            push_config_json(mut out, cfg)
+        }
+        .None => {}
+    }
+    match resp.error {
+        .Some(message) => {
+            out.push_str(",\"error\":")
+            push_json_string(mut out, message)
+        }
+        .None => {}
+    }
+    out.push_str("}\n")
+    let result = out.finish()
+    if result.len() == 0 {
+        RESPONSE_FALLBACK_LINE
+    } else {
+        result
+    }
+}
+
+priv fn parse_operation_mode_cursor(c: std.json.Cursor) -> Option<OperationMode> {
+    let kind = try {
+        c.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    if kind != .Str {
+        return .None
+    }
+    let raw = try {
+        c.as_str()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    OperationMode.from_raw(raw)
+}
+
+priv fn parse_bool_cursor(c: std.json.Cursor) -> Option<bool> {
+    let kind = try {
+        c.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    if kind != .Bool {
+        return .None
+    }
+    try {
+        .Some(c.as_bool()?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn parse_config_cursor(c: std.json.Cursor) -> Option<DaemonConfig> {
+    let kind = try {
+        c.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    if kind != .Object {
+        return .None
+    }
+    let mode_c = try {
+        c.field("mode")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let mode = parse_operation_mode_cursor(mode_c) ?? return .None
+    let enabled_c = try {
+        c.field("enabled")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let enabled = parse_bool_cursor(enabled_c) ?? return .None
+    let night = match try { c.get_field("nightScheduleEnabled")? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .None => false
+        .Some(nc) => {
+            let nk = try {
+                nc.kind()?
+            } catch {
+                std.json.Bad { .. } => return .None
+            }
+            if nk == .Null {
+                false
+            } else {
+                parse_bool_cursor(nc) ?? return .None
+            }
+        }
+    }
+    .Some(DaemonConfig { mode: mode, enabled: enabled, night_schedule_enabled: night })
+}
+
+pub fn SocketRequest.parse_line(line: str) -> Option<SocketRequest> {
+    let trimmed = std.text.trim(line)
+    if trimmed.is_empty() {
+        return .None
+    }
+    let root_bytes = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(root_bytes.view_of())
+    let root_kind = try {
+        root.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    if root_kind != .Object {
+        return .None
+    }
+    let id_c = try {
+        root.field("id")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let id = match try { id_c.kind()? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .Str => try { id_c.as_str()? } catch { std.json.Bad { .. } => return .None },
+        _ => return .None,
+    }
+    let cmd_c = try {
+        root.field("cmd")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let cmd = match try { cmd_c.kind()? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .Str => try { cmd_c.as_str()? } catch { std.json.Bad { .. } => return .None },
+        _ => return .None,
+    }
+    .Some(SocketRequest { id: id, cmd: cmd })
+}
+
+pub fn SocketResponse.parse_line(line: str) -> Option<SocketResponse> {
+    let trimmed = std.text.trim(line)
+    if trimmed.is_empty() {
+        return .None
+    }
+    let root_bytes = std.bytes.of_str(trimmed)
+    let root = std.json.Cursor.new(root_bytes.view_of())
+    let root_kind = try {
+        root.kind()?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    if root_kind != .Object {
+        return .None
+    }
+    let id_c = try {
+        root.field("id")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let id = match try { id_c.kind()? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .Str => try { id_c.as_str()? } catch { std.json.Bad { .. } => return .None },
+        _ => return .None,
+    }
+    let ok_c = try {
+        root.field("ok")?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    let ok = parse_bool_cursor(ok_c) ?? return .None
+
+    let config: Option<DaemonConfig> = match try { root.get_field("config")? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .None => .None
+        .Some(cc) => {
+            let ck = try {
+                cc.kind()?
+            } catch {
+                std.json.Bad { .. } => return .None
+            }
+            if ck == .Null {
+                .None
+            } else {
+                .Some(parse_config_cursor(cc) ?? return .None)
+            }
+        }
+    }
+
+    let error: Option<str> = match try { root.get_field("error")? } catch {
+        std.json.Bad { .. } => return .None
+    } {
+        .None => .None
+        .Some(ec) => {
+            let ek = try {
+                ec.kind()?
+            } catch {
+                std.json.Bad { .. } => return .None
+            }
+            if ek == .Null {
+                .None
+            } else if ek == .Str {
+                .Some(try { ec.as_str()? } catch { std.json.Bad { .. } => return .None })
+            } else {
+                return .None
+            }
+        }
+    }
+
+    .Some(SocketResponse { id: id, ok: ok, config: config, error: error })
+}
+
+pub fn generate_request_id() -> str needs { PosixSys } {
+    let bytes = random_bytes_16()
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    let out = std.text.Builder.with_capacity(36)
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 {
+            out.push_byte('-')
+        }
+        out.push_byte(HEX_UPPER.byte((bytes[i] >> 4).to_u64()))
+        out.push_byte(HEX_UPPER.byte((bytes[i] & 0x0f).to_u64()))
+    }
+    out.finish()
+}

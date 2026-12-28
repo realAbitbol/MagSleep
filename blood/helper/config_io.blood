@@ -1,0 +1,33 @@
+namespace magsleep.helper
+
+pub fn ensure_config_directory() -> bool needs { magsleep.core.PosixSys } {
+    magsleep.core.ConfigStore.ensure_directory(magsleep.core.CONFIG_DIRECTORY)
+}
+
+pub fn load_config_or_default() -> magsleep.core.DaemonConfig needs { magsleep.core.PosixSys } {
+    magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
+}
+
+pub fn save_config(config: magsleep.core.DaemonConfig) -> bool needs { magsleep.core.PosixSys } {
+    magsleep.core.ConfigStore.save(magsleep.core.CONFIG_FILE_PATH, config)
+}
+
+pub fn helper_revision() -> Option<str> needs { magsleep.core.PosixSys } {
+    let raw = magsleep.core.read_file_text(magsleep.core.HELPER_VERSION_FILE_PATH) ?? return .None
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        .None
+    } else {
+        .Some(trimmed.clone())
+    }
+}
+
+pub fn sleepimage_recent() -> bool needs { magsleep.core.PosixSys } {
+    match magsleep.core.stat_path("/private/var/vm/sleepimage") {
+        .Some(st) => {
+            let now = magsleep.core.now_epoch_seconds()
+            now - st.mtime.sec < 30
+        }
+        .None => false,
+    }
+}

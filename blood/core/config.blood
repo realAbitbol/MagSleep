@@ -1,0 +1,341 @@
+namespace magsleep.core
+
+// Pure XML property-list codec for the daemon config plus atomic file storage.
+// Mirrors PropertyListEncoder/Decoder's acceptance rules for this fixed shape:
+// unknown keys ignored, any key order, missing nightScheduleEnabled => false,
+// missing or mistyped mode/enabled => decode failure.
+
+pub fn encode_config(config: DaemonConfig) -> str {
+    let out = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
+    out.push("<plist version=\"1.0\">\n")
+    out.push("<dict>\n")
+    out.push("\t<key>mode</key>\n")
+    out.push("\t<string>${config.mode.raw_value()}</string>\n")
+    out.push("\t<key>enabled</key>\n")
+    if config.enabled {
+        out.push("\t<true/>\n")
+    } else {
+        out.push("\t<false/>\n")
+    }
+    out.push("\t<key>nightScheduleEnabled</key>\n")
+    if config.night_schedule_enabled {
+        out.push("\t<true/>\n")
+    } else {
+        out.push("\t<false/>\n")
+    }
+    out.push("</dict>\n")
+    out.push("</plist>\n")
+    out
+}
+
+priv fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+priv fn skip_space(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() && is_space(text.byte(i)) {
+        i += 1
+    }
+    i
+}
+
+priv fn starts_at(text: str, at: u64, prefix: str) -> bool {
+    if at + prefix.len() > text.len() {
+        return false
+    }
+    for j in 0..prefix.len() {
+        if text.byte(at + j) != prefix.byte(j) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_from(text: str, needle: str, from: u64) -> Option<u64> {
+    if from > text.len() {
+        return .None
+    }
+    try {
+        .Some(text.find_from(needle, from)?)
+    } catch {
+        std.NotFound { .. } => .None
+    }
+}
+
+// Scans one `<...>` markup token at `at` (must point at '<').
+// Returns (token_end_after_gt, closing, self_closing).
+priv fn scan_tag(text: str, at: u64) -> Option<(u64, bool, bool)> {
+    if at >= text.len() || text.byte(at) != '<' {
+        return .None
+    }
+    let end = find_from(text, ">", at + 1) ?? return .None
+    let closing = at + 1 < end && text.byte(at + 1) == '/'
+    let self_closing = end > at + 1 && text.byte(end - 1) == '/'
+    .Some((end + 1, closing, self_closing))
+}
+
+// Skips a complete plist XML value starting at its opening '<'.
+priv fn skip_value(text: str, at: u64) -> Option<u64> {
+    let start = skip_space(text, at)
+    let (first_end, first_close, first_self) = scan_tag(text, start) ?? return .None
+    if first_close {
+        return .None
+    }
+    if first_self {
+        return .Some(first_end)
+    }
+    let pos = first_end
+    let depth: u64 = 1
+    loop {
+        if pos >= text.len() {
+            return .None
+        }
+        if text.byte(pos) != '<' {
+            match find_from(text, "<", pos + 1) {
+                .Some(next) => {
+                    pos = next
+                    continue
+                }
+                .None => return .None,
+            }
+        }
+        let (tag_end, closing, self_closing) = scan_tag(text, pos) ?? return .None
+        if pos + 1 < text.len() && (text.byte(pos + 1) == '?' || text.byte(pos + 1) == '!') {
+            pos = tag_end
+            continue
+        }
+        if closing {
+            if depth == 0 {
+                return .None
+            }
+            depth -= 1
+            if depth == 0 {
+                return .Some(tag_end)
+            }
+        } else if !self_closing {
+            depth += 1
+        }
+        pos = tag_end
+    }
+}
+
+priv fn read_key(text: str, at: u64) -> Option<(str, u64)> {
+    let start = skip_space(text, at)
+    if !starts_at(text, start, "<key>") {
+        return .None
+    }
+    let content_start = start + 5
+    let close = find_from(text, "</key>", content_start) ?? return .None
+    let key = text[content_start..close].clone()
+    .Some((key, close + 6))
+}
+
+priv fn read_string_value(text: str, at: u64) -> Option<(str, u64)> {
+    let start = skip_space(text, at)
+    if !starts_at(text, start, "<string>") {
+        return .None
+    }
+    let content_start = start + 8
+    let close = find_from(text, "</string>", content_start) ?? return .None
+    let value = text[content_start..close].clone()
+    .Some((value, close + 9))
+}
+
+priv fn read_bool_value(text: str, at: u64) -> Option<(bool, u64)> {
+    let start = skip_space(text, at)
+    if starts_at(text, start, "<true/>") {
+        return .Some((true, start + 7))
+    }
+    if starts_at(text, start, "<false/>") {
+        return .Some((false, start + 8))
+    }
+    .None
+}
+
+pub fn decode_config(text: str) -> Option<DaemonConfig> {
+    let dict_at = find_from(text, "<dict>", 0) ?? return .None
+    let pos = dict_at + 6
+    let mode: Option<OperationMode> = .None
+    let enabled: Option<bool> = .None
+    let night: Option<bool> = .None
+
+    loop {
+        pos = skip_space(text, pos)
+        if pos >= text.len() {
+            return .None
+        }
+        if starts_at(text, pos, "</dict>") {
+            break
+        }
+        if !starts_at(text, pos, "<key>") {
+            return .None
+        }
+        let (key, after_key) = read_key(text, pos) ?? return .None
+        if key == "mode" {
+            let (raw_mode, next) = read_string_value(text, after_key) ?? return .None
+            let parsed = OperationMode.from_raw(raw_mode) ?? return .None
+            mode = .Some(parsed)
+            pos = next
+        } else if key == "enabled" {
+            let (value, next) = read_bool_value(text, after_key) ?? return .None
+            enabled = .Some(value)
+            pos = next
+        } else if key == "nightScheduleEnabled" {
+            let (value, next) = read_bool_value(text, after_key) ?? return .None
+            night = .Some(value)
+            pos = next
+        } else {
+            let next = skip_value(text, after_key) ?? return .None
+            pos = next
+        }
+    }
+
+    let parsed_mode = mode ?? return .None
+    let parsed_enabled = enabled ?? return .None
+    .Some(DaemonConfig {
+        mode: parsed_mode,
+        enabled: parsed_enabled,
+        night_schedule_enabled: night ?? false,
+    })
+}
+
+pub fn apply_command(config: DaemonConfig, command: str) -> (DaemonConfig, bool) {
+    if command == CMD_MODE_SLEEP {
+        let out = config
+        out.mode = .Sleep
+        out.enabled = true
+        (out, true)
+    } else if command == CMD_MODE_ALWAYS_OFF {
+        let out = config
+        out.mode = .AlwaysOff
+        out.enabled = true
+        (out, true)
+    } else if command == CMD_ENABLE {
+        let out = config
+        out.enabled = true
+        (out, true)
+    } else if command == CMD_DISABLE {
+        let out = config
+        out.enabled = false
+        (out, true)
+    } else if command == CMD_NIGHT_SCHEDULE_ON {
+        let out = config
+        out.night_schedule_enabled = true
+        (out, true)
+    } else if command == CMD_NIGHT_SCHEDULE_OFF {
+        let out = config
+        out.night_schedule_enabled = false
+        (out, true)
+    } else {
+        (config, false)
+    }
+}
+
+pub fn DaemonConfig.apply(mut config: DaemonConfig, command: str) -> bool {
+    let (updated, applied) = apply_command(config, command)
+    if applied {
+        config = updated
+    }
+    applied
+}
+
+// MARK: - ConfigStore (PosixSys file I/O)
+
+pub fn ConfigStore.read(path: str) -> Option<DaemonConfig> needs { PosixSys } {
+    let fd = open_file(path, O_RDONLY | O_CLOEXEC, 0) ?? return .None
+    defer close_raw(fd)
+    let data = std.bytes.Bytes.with_capacity(1024)
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        match read_step(fd, mut buf) {
+            .Moved(n) => {
+                data.push_bytes(buf[0..n])
+                if data.len() > 1024 * 1024 {
+                    return .None
+                }
+            }
+            .Retry => {}
+            .Blocked => {
+                let p = poll_fd(fd, POLLIN, 1000)
+                if p.failed || !p.ready {
+                    return .None
+                }
+            }
+            .Eof => break,
+            .Failed => return .None,
+        }
+    }
+    let text = try {
+        data.to_str()?
+    } catch {
+        std.Malformed { .. } => return .None
+    }
+    decode_config(text)
+}
+
+pub fn ConfigStore.load(path: str) -> DaemonConfig needs { PosixSys } {
+    ConfigStore.read(path) ?? DaemonConfig.default()
+}
+
+priv fn parent_dir_of(path: str) -> Option<str> {
+    let idx = path.len()
+    while idx > 0 {
+        let at = idx - 1
+        if path.byte(at) == '/' {
+            if at == 0 {
+                return .None
+            }
+            return .Some(path[0..at].clone())
+        }
+        idx -= 1
+    }
+    .None
+}
+
+priv fn ensure_parent_dir(path: str) -> bool needs { PosixSys } {
+    match parent_dir_of(path) {
+        .None => true
+        .Some(dir) => {
+            if path_exists(dir) {
+                return true
+            }
+            mkdir_path(dir, 0o755)
+        }
+    }
+}
+
+pub fn ConfigStore.save(path: str, config: DaemonConfig) -> bool needs { PosixSys } {
+    if !ensure_parent_dir(path) {
+        return false
+    }
+    let payload = encode_config(config)
+    let tmp_path = "${path}.tmp"
+    let flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC
+    let fd = open_file(tmp_path, flags, 0o600) ?? return false
+    let ok_mode = fchmod_raw(fd, 0o644)
+    let ok_write = ok_mode && write_all_str(fd, payload, 1000)
+    close_raw(fd)
+    if !ok_write {
+        let _ = unlink_raw(tmp_path)
+        return false
+    }
+    if !rename_raw(tmp_path, path) {
+        let _ = unlink_raw(tmp_path)
+        return false
+    }
+    let _ = chmod_path(path, 0o644)
+    true
+}
+
+pub fn ConfigStore.ensure_directory(path: str) -> bool needs { PosixSys } {
+    if mkdir_path(path, 0o755) {
+        return true
+    }
+    match stat_path(path) {
+        .Some(st) => (st.mode & S_IFMT) == S_IFDIR
+        .None => false,
+    }
+}

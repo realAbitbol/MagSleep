@@ -25,19 +25,23 @@ ASSET_URL="https://github.com/realAbitbol/MagSleep/releases/download/$TAG/MagSle
 # derive the public key embedded in the app (packaging/Info.plist →
 # SUPublicEDKey), every Sparkle client would silently reject the signed update.
 # Fail before signing/publishing. Local flows without the env var skip this.
+export PATH="$HOME/.blood/bin:$PATH"
 if [ -n "${SPARKLE_EDDSA_KEY:-}" ]; then
     SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-    swift "$SCRIPT_DIR/verify-sparkle-key.swift" "$SCRIPT_DIR/../packaging/Info.plist" || {
+    ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+    mkdir -p "$ROOT_DIR/.build/tools"
+    ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
+    "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
         echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
         exit 1
     }
 fi
 
-# Locate generate_appcast: the Sparkle SPM binary artifact, then PATH.
+# Locate generate_appcast: the fetched Sparkle tool, then PATH.
 GENERATE_APPCAST="${GENERATE_APPCAST:-}"
 if [ -z "$GENERATE_APPCAST" ] || [ ! -x "$GENERATE_APPCAST" ]; then
     ROOT="$(pwd -P)"
-    GENERATE_APPCAST="$ROOT/.build/artifacts/sparkle/Sparkle/bin/generate_appcast"
+    GENERATE_APPCAST="$ROOT/.build/sparkle/bin/generate_appcast"
 fi
 if [ ! -x "$GENERATE_APPCAST" ]; then
     GENERATE_APPCAST="$(command -v generate_appcast || true)"

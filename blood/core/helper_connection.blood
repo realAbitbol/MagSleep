@@ -1,0 +1,142 @@
+namespace magsleep.core
+
+@derive(Copy, Eq, Show)
+pub enum ConnectionError {
+    SocketFailed
+    ConnectFailed
+    WriteFailed
+    ReadFailed
+    Timeout
+    DecodeFailed
+}
+
+pub fn ConnectionError.description(err: ConnectionError) -> str {
+    match err {
+        .SocketFailed => "Could not create a socket"
+        .ConnectFailed => "Could not connect to the MagSleep helper (is it running?)"
+        .WriteFailed => "Could not write to the MagSleep helper"
+        .ReadFailed => "Could not read from the MagSleep helper"
+        .Timeout => "The MagSleep helper did not respond in time"
+        .DecodeFailed => "The MagSleep helper returned an invalid response"
+    }
+}
+
+pub const CONNECT_TIMEOUT_MS: i32 = 1000
+pub const RESPONSE_TIMEOUT_MS: i32 = 2000
+
+priv fn connect_socket(path: str, connect_timeout_ms: i32) -> Result<i32, ConnectionError> needs { PosixSys } {
+    let fd = socket_unix()
+    if fd < 0 {
+        return .Err(.SocketFailed)
+    }
+    let addr = match make_sock_addr(path) {
+        .Ok(a) => a
+        .Err(_) => {
+            close_raw(fd)
+            return .Err(.ConnectFailed)
+        }
+    }
+    let _ = set_nonblocking(fd)
+    let rc = connect_unix(fd, addr)
+    if rc == 1 {
+        let polled = poll_fd(fd, POLLOUT, connect_timeout_ms)
+        if polled.failed || !polled.ready || (polled.revents & (POLLERR | POLLHUP)) != 0 {
+            close_raw(fd)
+            return .Err(.ConnectFailed)
+        }
+    } else if rc != 0 {
+        close_raw(fd)
+        return .Err(.ConnectFailed)
+    }
+    .Ok(fd)
+}
+
+pub fn send_with_timeouts(
+    command: str,
+    socket_path: str,
+    connect_timeout_ms: i32,
+    response_timeout_ms: i32,
+) -> SocketResponse needs { PosixSys } fails { ConnectionError } {
+    let fd = match connect_socket(socket_path, connect_timeout_ms) {
+        .Ok(f) => f
+        .Err(e) => fail e
+    }
+    defer close_raw(fd)
+
+    let request = SocketRequest { id: generate_request_id(), cmd: command.clone() }
+    let payload = encode_request_line(request)
+    let payload_bytes = std.bytes.of_str(payload)
+    if !write_all(fd, payload_bytes.view_of(), 1000) {
+        fail .WriteFailed
+    }
+
+    let timeout_u64 = if response_timeout_ms <= 0 { 0 } else { response_timeout_ms.to_i64().to_u64() }
+    let deadline = now_monotonic_ms() + timeout_u64
+    let data = std.bytes.Bytes.with_capacity(1024)
+    let buffer: [u8; 1024] = [0; 1024]
+
+    loop {
+        let now = now_monotonic_ms()
+        if now >= deadline {
+            break
+        }
+        let remaining = deadline - now
+        let slice_ms = if remaining < 250 { remaining } else { 250 }
+        let polled = poll_fd(fd, POLLIN, slice_ms.to_i32())
+        if polled.failed {
+            fail .ReadFailed
+        }
+        if !polled.ready {
+            continue
+        }
+        match read_step(fd, mut buffer) {
+            .Moved(n) => {
+                data.push_bytes(buffer[0..n])
+                let nl = std.bytes.find_byte(data.view_of(), 0, data.len(), '\n')
+                if nl < data.len() {
+                    data.truncate(nl)
+                    break
+                }
+                if data.len() > MAX_MESSAGE_BYTES * 2 {
+                    fail .DecodeFailed
+                }
+            }
+            .Retry => {}
+            .Blocked => {}
+            .Eof => break,
+            .Failed => fail .ReadFailed,
+        }
+    }
+
+    if data.is_empty() {
+        fail .Timeout
+    }
+    let text = try {
+        data.to_str()?
+    } catch {
+        std.Malformed { .. } => fail .DecodeFailed
+    }
+    match SocketResponse.parse_line(text) {
+        .Some(response) => response
+        .None => fail .DecodeFailed,
+    }
+}
+
+pub fn send(command: str) -> SocketResponse needs { PosixSys } fails { ConnectionError } {
+    let response = send_with_timeouts(command, SOCKET_PATH, CONNECT_TIMEOUT_MS, RESPONSE_TIMEOUT_MS)?
+    response
+}
+
+pub fn probe(socket_path: str, connect_timeout_ms: i32) -> bool needs { PosixSys } {
+    match connect_socket(socket_path, connect_timeout_ms) {
+        .Ok(fd) => {
+            close_raw(fd)
+            true
+        }
+        .Err(_) => false,
+    }
+}
+
+pub fn probe_default() -> bool needs { PosixSys } {
+    probe(SOCKET_PATH, CONNECT_TIMEOUT_MS)
+}

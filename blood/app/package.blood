@@ -1,0 +1,17 @@
+Package {
+    name: "magsleep.app"
+    entry: "magsleep.app.main"
+    caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler, .Tty]
+    test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler, .Tty]
+    deps: [
+        Dep { name: "magsleep.core", caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler, .Tty], allow_ffi: true }
+        Dep { name: "objc", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["*"]
+        macos: Link {
+            frameworks: ["AppKit", "IOKit", "CoreFoundation", "ServiceManagement"]
+            ld_flags: ["-Wl,-rpath,@executable_path/../Frameworks"]
+        }
+    }
+}

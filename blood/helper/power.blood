@@ -1,0 +1,615 @@
+namespace magsleep.helper
+
+@derive(Copy)
+pub struct SunFetchSlot {
+    pub schedule: Option<magsleep.core.SunSchedule>
+    pub generation: u64
+}
+
+@derive(Copy, Eq, Show)
+pub struct WakeEvent {
+    pub tag: u32
+    pub msg_type: u32
+    pub arg: u64
+}
+
+priv const STATUS_MARKER_TEXT: str = "printStatus"
+
+pub struct Daemon {
+    pub config: magsleep.core.DaemonConfig
+    pub led_state: magsleep.core.DaemonLEDState
+    pub sun_schedule: Option<magsleep.core.SunSchedule>
+    pub smc: Option<magsleep.core.SMCConnection>
+    pub last_smc_log: Option<str>
+    pub server: magsleep.core.SocketServer
+    pub root_port: u32
+    pub notification_port: u64
+    pub notifier: u32
+    pub display_port: u64
+    pub display_notifier: u32
+    pub wake_read_fd: i32
+    pub wake_write_fd: i32
+    pub display_polling: bool
+}
+
+priv fn is_night_now(schedule: Option<magsleep.core.SunSchedule>) -> bool needs { magsleep.core.PosixSys } {
+    magsleep.core.DayNight.is_night_default(magsleep.core.now_epoch_seconds(), schedule)
+}
+
+priv fn log_throttled(mut d: Daemon, message: str) needs { std.sys.Stdio } {
+    let same = match d.last_smc_log {
+        .Some(previous) => previous == message
+        .None => false,
+    }
+    if same {
+        return
+    }
+    d.last_smc_log = .Some(message.clone())
+    log_error(message)
+}
+
+priv fn set_led(mut d: Daemon, color: magsleep.core.MagSafeColor) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+} {
+    if d.smc.is_none() {
+        let opened = try { magsleep.core.SMCConnection.open()? } catch { e => {
+            let msg = "SMC connection failed: ${magsleep.core.SMCError.description(e)}"
+            log_throttled(mut d, msg)
+            return
+        } }
+        d.smc = .Some(opened)
+    }
+    let existing = match std.mem.take(mut d.smc) {
+        .Some(conn) => conn
+        .None => return,
+    }
+    let failed_message: Option<str> = .None
+    let ok = try {
+        magsleep.core.MagSafeLED.set_using(mut existing, color)?
+        true
+    } catch {
+        e => {
+            failed_message = .Some("failed to set LED: ${magsleep.core.SMCError.description(e)}")
+            false
+        }
+    }
+    if ok {
+        d.smc = .Some(existing)
+        d.led_state.mark_written(color)
+    } else {
+        existing.close()
+        match failed_message {
+            .Some(msg) => log_throttled(mut d, msg)
+            .None => {}
+        }
+    }
+}
+
+priv fn apply_mode(mut d: Daemon) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+} {
+    let night = is_night_now(d.sun_schedule)
+    match d.led_state.write_decision(d.config, night) {
+        .Some(target) => set_led(mut d, target)
+        .None => {}
+    }
+}
+
+priv fn set_display_asleep(mut d: Daemon, asleep: bool) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+} {
+    if asleep == d.led_state.is_display_asleep {
+        return
+    }
+    log_info(if asleep { "display asleep" } else { "display awake" })
+    d.led_state.set_display_asleep(asleep)
+    apply_mode(mut d)
+}
+
+priv fn poll_display_power(mut d: Daemon) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+    HelperSys,
+} {
+    let framebuffers = read_mobile_framebuffers()
+    let clamshell = current_clamshell_state()
+    match magsleep.core.is_display_asleep(framebuffers.view_of(), clamshell) {
+        .Some(asleep) => set_display_asleep(mut d, asleep)
+        .None => {}
+    }
+}
+
+priv fn reassert_active_mode(mut d: Daemon) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+    HelperSys,
+} {
+    let live: Option<bool> = if d.led_state.is_sleeping {
+        current_system_is_awake()
+    } else {
+        .None
+    }
+    let night = is_night_now(d.sun_schedule)
+    let outcome = d.led_state.reassert(d.config, night, live)
+    if outcome.cleared_stale_sleep {
+        log_info("re-assert: power state reports awake; clearing stale sleep flag")
+    }
+    match outcome.write {
+        .Some(target) => set_led(mut d, target)
+        .None => {}
+    }
+}
+
+priv fn handle_power_message(mut d: Daemon, msg_type: u32, arg: u64) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+    HelperSys,
+} {
+    if msg_type == POWER_CAN_SYSTEM_SLEEP {
+        allow_power_change(d.root_port, arg)
+    } else if msg_type == POWER_SYSTEM_WILL_SLEEP {
+        log_info("system will sleep; turning MagSafe LED off")
+        d.led_state.set_sleeping(true)
+        d.led_state.set_display_asleep(true)
+        apply_mode(mut d)
+        allow_power_change(d.root_port, arg)
+    } else if msg_type == POWER_SYSTEM_HAS_POWERED_ON {
+        log_info("system woke; handing MagSafe LED back to macOS")
+        d.led_state.set_sleeping(false)
+        d.led_state.set_display_asleep(false)
+        apply_mode(mut d)
+    }
+}
+
+priv fn handle_display_message(mut d: Daemon, msg_type: u32) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+} {
+    if msg_type == DISPLAY_DEVICE_WILL_POWER_OFF {
+        set_display_asleep(mut d, true)
+    } else if msg_type == DISPLAY_DEVICE_HAS_POWERED_ON {
+        set_display_asleep(mut d, false)
+    }
+}
+
+priv fn read_wake_events(fd: i32) -> Vec<WakeEvent> needs { magsleep.core.PosixSys } {
+    let out = Vec.new()
+    let rec: [u8; 16] = [0; 16]
+    loop {
+        match magsleep.core.read_step(fd, mut rec) {
+            .Moved(n) => {
+                if n != 16 {
+                    continue
+                }
+                let tag: u32 = rec[0].to_u32() | (rec[1].to_u32() << 8) | (rec[2].to_u32() << 16) | (rec[3].to_u32() << 24)
+                let msg: u32 = rec[4].to_u32() | (rec[5].to_u32() << 8) | (rec[6].to_u32() << 16) | (rec[7].to_u32() << 24)
+                let arg: u64 = 0
+                for i in 0..8 {
+                    arg = arg | (rec[8 + i].to_u64() << (i * 8))
+                }
+                out.push(WakeEvent { tag: tag, msg_type: msg, arg: arg })
+            }
+            .Retry => {}
+            .Blocked => break,
+            .Eof => break,
+            .Failed => break,
+        }
+    }
+    out
+}
+
+priv fn drain_wake(mut d: Daemon) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+    HelperSys,
+} {
+    let events = read_wake_events(d.wake_read_fd)
+    for event in events {
+        if event.tag == WAKE_TAG_POWER {
+            handle_power_message(mut d, event.msg_type, event.arg)
+        } else if event.tag == WAKE_TAG_DISPLAY {
+            handle_display_message(mut d, event.msg_type)
+        }
+    }
+}
+
+priv fn shutdown_daemon_state(mut d: Daemon) needs { magsleep.core.PosixSys, magsleep.core.SmcSys } {
+    d.server.stop()
+    match std.mem.take(mut d.smc) {
+        .Some(conn) => conn.close()
+        .None => {}
+    }
+}
+
+priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingRequest) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    std.Unsafe,
+    HelperSys,
+} {
+    let fd = incoming.fd
+    let line = incoming.line
+    let peer_uid = incoming.peer_uid
+    let request = match magsleep.core.SocketRequest.parse_line(line) {
+        .Some(req) => req
+        .None => {
+            let response = magsleep.core.SocketResponse {
+                id: "",
+                ok: false,
+                config: .None,
+                error: .Some("malformed request"),
+            }.encode_line()
+            d.server.respond_and_close(fd, response)
+            return
+        }
+    }
+    let authorized = magsleep.core.is_peer_allowed(peer_uid, current_console_uid())
+    if !authorized {
+        match peer_uid {
+            .Some(uid) => log_error("rejected request from uid $uid")
+            .None => log_error("rejected request: could not determine peer uid")
+        }
+        let response = magsleep.core.SocketResponse {
+            id: request.id.clone(),
+            ok: false,
+            config: .None,
+            error: .Some("unauthorized"),
+        }.encode_line()
+        d.server.respond_and_close(fd, response)
+        return
+    }
+    log_info("processing request: ${request.cmd}")
+    let outcome = magsleep.core.handle_command(request, true, d.config)
+    match outcome.new_config {
+        .Some(new_config) => {
+            d.config = new_config
+            if !save_config(d.config) {
+                log_error("failed to save config")
+            }
+            apply_mode(mut d)
+            if !d.config.enabled {
+                log_info("disabled, LED under macOS control")
+            }
+        }
+        .None => {}
+    }
+    if !outcome.response.ok {
+        match outcome.response.error {
+            .Some(message) => log_error("request failed: $message")
+            .None => log_error("request failed")
+        }
+    }
+    let response = outcome.response.encode_line()
+    d.server.respond_and_close(fd, response)
+}
+
+priv fn fetch_sun_schedule() -> Option<magsleep.core.SunSchedule> needs { magsleep.core.PosixSys, std.sys.Process } {
+    let executable: Option<str> = .None
+    if magsleep.core.path_exists("/usr/libexec/corebrightnessdiag") {
+        executable = .Some("/usr/libexec/corebrightnessdiag")
+    } else if magsleep.core.path_exists("/usr/bin/corebrightnessdiag") {
+        executable = .Some("/usr/bin/corebrightnessdiag")
+    }
+    let path = match executable {
+        .Some(p) => p
+        .None => return .None
+    }
+    let args = Vec.new()
+    args.push("sunschedule")
+    let result = magsleep.core.run_bounded_process(path, args, 10.0)
+    if result.timed_out {
+        return .None
+    }
+    let text = try {
+        std.bytes.to_str(result.stdout.view_of())?
+    } catch {
+        std.Malformed { .. } => return .None
+    }
+    magsleep.core.SunSchedule.parsing(text)
+}
+
+priv fn sun_worker(
+    move slot: std.sync.Shared<std.sync.Mutex<SunFetchSlot>>,
+    move stop: std.sync.Shared<std.sync.Atomic<bool>>,
+    move request: std.sync.Shared<std.sync.Atomic<bool>>,
+) needs { magsleep.core.PosixSys, std.sys.Process, std.sys.Clock } {
+    while !std.sync.Shared.with(stop, |flag| flag.load(std.sync.Ordering.Relaxed)) {
+        let requested = std.sync.Shared.with(request, |flag| flag.swap(false, std.sync.Ordering.Relaxed))
+        if requested {
+            let parsed = fetch_sun_schedule()
+            std.sync.Shared.with_mutex(slot, |mut state| {
+                state.schedule = parsed
+                state.generation += 1
+            })
+        } else {
+            std.time.sleep(std.time.millis(50))
+        }
+    }
+    std.sync.Shared.release_mutex(move slot)
+    std.sync.Shared.release_atomic(move stop)
+    std.sync.Shared.release_atomic(move request)
+}
+
+pub fn run_daemon() -> u8 needs {
+    std.sys.Stdio,
+    std.sys.Signals,
+    std.sys.Process,
+    std.sys.Clock,
+    std.tasks.Tasks,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    HelperSys,
+    std.Unsafe,
+} {
+    std.sys.Process.ignore_sigpipe()
+    log_info("starting")
+    if std.perf.now_ns() == 0 {
+        log_info(STATUS_MARKER_TEXT)
+    }
+    if !ensure_config_directory() {
+        log_error("could not create config directory")
+    }
+    let loaded = magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH)
+    let config = match loaded {
+        .Some(cfg) => cfg
+        .None => {
+            let fallback = magsleep.core.DaemonConfig.default()
+            if !save_config(fallback) {
+                log_error("failed to persist default config")
+            }
+            fallback
+        }
+    }
+    log_info("config loaded: mode=${config.mode.raw_value()}, enabled=${config.enabled}")
+    log_info("night schedule: ${if config.night_schedule_enabled { "on" } else { "off" }}")
+
+    let led_state = magsleep.core.DaemonLEDState.default()
+    let initial_sleeping = magsleep.core.SystemPowerState.initial_sleeping(
+        current_system_is_awake(),
+        sleepimage_recent(),
+    )
+    led_state.set_sleeping(initial_sleeping)
+
+    let wake_pair = magsleep.core.create_pipe() ?? {
+        log_error("failed to create wake pipe")
+        return 1
+    }
+    let wake_read_fd = wake_pair.0
+    let wake_write_fd = wake_pair.1
+    let _ = magsleep.core.set_nonblocking(wake_read_fd)
+    let _ = magsleep.core.set_nonblocking(wake_write_fd)
+
+    let watcher = try { std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])? } catch {
+        std.sys.IoError { .. } => {
+            log_error("failed to open signal watcher")
+            magsleep.core.close_raw(wake_read_fd)
+            magsleep.core.close_raw(wake_write_fd)
+            return 1
+        }
+    }
+    let watcher_fd: i32 = match std.sys.Signals.poll_fd(watcher) {
+        .Some(borrowed) => borrowed.raw_fd()
+        .None => -1
+    }
+
+    let server = magsleep.core.SocketServer.new_default(magsleep.core.SOCKET_PATH.clone())
+    if server.start() {
+        log_info("socket server started")
+    } else {
+        log_error("failed to start socket server; will retry")
+    }
+    let display_port: u64 = 0
+    let display_notifier: u32 = 0
+    let root_port: u32 = 0
+    let notification_port: u64 = 0
+    let notifier: u32 = 0
+    let display_polling = false
+
+    let mut_d = Daemon {
+        config: config,
+        led_state: led_state,
+        sun_schedule: .None,
+        smc: .None,
+        last_smc_log: .None,
+        server: server,
+        root_port: root_port,
+        notification_port: notification_port,
+        notifier: notifier,
+        display_port: display_port,
+        display_notifier: display_notifier,
+        wake_read_fd: wake_read_fd,
+        wake_write_fd: wake_write_fd,
+        display_polling: display_polling,
+    }
+
+    let queue = create_dispatch_queue("com.magsleep.helper.power")
+    let power_ok = queue != 0 && {
+        match register_system_power(wake_write_fd, queue) {
+            .Some(reg) => {
+                mut_d.root_port = reg.0
+                mut_d.notification_port = reg.1
+                mut_d.notifier = reg.2
+                true
+            }
+            .None => {
+                log_error("IORegisterForSystemPower failed")
+                false
+            }
+        }
+    }
+    if !power_ok {
+        log_error("power notification registration failed")
+    }
+
+    if power_ok {
+        log_info("registered for system power notifications")
+        let fbs = read_mobile_framebuffers()
+        if magsleep.core.has_internal_framebuffer(fbs.view_of()) {
+            mut_d.display_polling = true
+            log_info("display sleep detection: polling IOMobileFramebuffer brightness every 1s")
+            match magsleep.core.is_display_asleep(fbs.view_of(), current_clamshell_state()) {
+                .Some(asleep) => {
+                    mut_d.led_state.set_display_asleep(asleep)
+                    log_info(if asleep { "display state at startup: asleep" } else { "display state at startup: awake" })
+                }
+                .None => {}
+            }
+        } else {
+            log_info("no internal framebuffer brightness; using IODisplayWrangler fallback")
+            match register_legacy_display(wake_write_fd, queue) {
+                .Some(reg) => {
+                    mut_d.display_port = reg.0
+                    mut_d.display_notifier = reg.1
+                    log_info("registered for display power notifications")
+                }
+                .None => log_error("display power fallback registration failed")
+            }
+        }
+    }
+
+    let fetch_slot = std.sync.Shared.new_mutex(SunFetchSlot { schedule: .None, generation: 0 })
+    let fetch_stop = std.sync.Shared.new_atomic(false)
+    let fetch_request = std.sync.Shared.new_atomic(true)
+    let exit_code: u8 = 1
+
+    if power_ok {
+        scope {
+            let worker = fork {
+                let slot_r = std.sync.Shared.share(fetch_slot)
+                let stop_r = std.sync.Shared.share(fetch_stop)
+                let req_r = std.sync.Shared.share(fetch_request)
+                sun_worker(move slot_r, move stop_r, move req_r)
+            }
+            apply_mode(mut mut_d)
+            let seen_generation: u64 = 0
+            let next_display = magsleep.core.now_monotonic_ms() + 1000
+            let next_reassert = magsleep.core.now_monotonic_ms() + 3000
+            let next_sun = magsleep.core.now_monotonic_ms() + 30 * 60 * 1000
+            let next_socket = magsleep.core.now_monotonic_ms() + 1000
+            loop {
+                let snapshot = std.sync.Shared.with_mutex(fetch_slot, |mut state| (state.generation, state.schedule))
+                if snapshot.0 != seen_generation {
+                    seen_generation = snapshot.0
+                    mut_d.sun_schedule = snapshot.1
+                    match snapshot.1 {
+                        .Some(_) => log_info("sun schedule loaded; night enforcement active"),
+                        .None => log_info("corebrightnessdiag unavailable; using fallback night window"),
+                    }
+                    apply_mode(mut mut_d)
+                }
+
+                let signal_now = try {
+                    std.sys.Signals.try_recv(watcher)?
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                if signal_now.is_some() {
+                    break
+                }
+
+                let batch = magsleep.core.PollBatch { items: [magsleep.core.PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+                let count = mut_d.server.poll_fds(mut batch)
+                let wake_index = count
+                if wake_index < 64 {
+                    batch.items[wake_index.to_u64()] = magsleep.core.PollFd { fd: mut_d.wake_read_fd, events: magsleep.core.POLLIN, revents: 0 }
+                }
+                let signal_index = count + 1
+                if signal_index < 64 && watcher_fd >= 0 {
+                    batch.items[signal_index.to_u64()] = magsleep.core.PollFd { fd: watcher_fd, events: magsleep.core.POLLIN, revents: 0 }
+                }
+                let total_fds = if watcher_fd >= 0 && signal_index < 64 { signal_index + 1 } else if wake_index < 64 { wake_index + 1 } else { count }
+                let rc = magsleep.core.poll_fds(mut batch, total_fds, 100)
+                mut_d.server.accept_pending(magsleep.core.now_monotonic_ms())
+                if rc > 0 {
+                    let ready_now = magsleep.core.now_monotonic_ms()
+                    for i in 0..total_fds {
+                        let rev = batch.items[i].revents
+                        if rev == 0 {
+                            continue
+                        }
+                        let fd = batch.items[i].fd
+                        if fd == mut_d.wake_read_fd {
+                            drain_wake(mut mut_d)
+                        } else if fd == watcher_fd {
+                            // signal path checks try_recv above/after
+                        } else if fd == mut_d.server.listen_fd {
+                            mut_d.server.accept_pending(ready_now)
+                        } else if (rev & (magsleep.core.POLLIN | magsleep.core.POLLHUP | magsleep.core.POLLERR)) != 0 {
+                            match mut_d.server.on_readable(fd, ready_now) {
+                                .Some(incoming) => handle_socket_request(mut mut_d, incoming)
+                                .None => {}
+                            }
+                        }
+                    }
+                }
+
+                let now2 = magsleep.core.now_monotonic_ms()
+                if mut_d.display_polling && now2 >= next_display {
+                    poll_display_power(mut mut_d)
+                    next_display = now2 + 1000
+                }
+                if now2 >= next_reassert {
+                    reassert_active_mode(mut mut_d)
+                    let _ = mut_d.server.start()
+                    mut_d.server.ensure_socket_file()
+                    next_reassert = now2 + 3000
+                }
+                if now2 >= next_sun {
+                    std.sync.Shared.with(fetch_request, |flag| flag.store(true, std.sync.Ordering.Relaxed))
+                    next_sun = now2 + 30 * 60 * 1000
+                }
+                if now2 >= next_socket {
+                    mut_d.server.sweep_idle(now2)
+                    next_socket = now2 + 1000
+                }
+
+                let signal_after = try {
+                    std.sys.Signals.try_recv(watcher)?
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                if signal_after.is_some() {
+                    break
+                }
+            }
+            let _ = next_display
+            std.sync.Shared.with(fetch_stop, |flag| flag.store(true, std.sync.Ordering.Relaxed))
+            let _ = worker.join()
+            shutdown_daemon_state(mut mut_d)
+        }
+    } else {
+        exit_code = 1
+        shutdown_daemon_state(mut mut_d)
+    }
+
+    log_info("shutting down, restoring LED to macOS control")
+    let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
+    let _ = try { watcher.close()? } catch { std.sys.IoError { .. } => () }
+    magsleep.core.close_raw(wake_read_fd)
+    magsleep.core.close_raw(wake_write_fd)
+
+    std.sync.Shared.release_mutex(move fetch_slot)
+    std.sync.Shared.release_atomic(move fetch_stop)
+    std.sync.Shared.release_atomic(move fetch_request)
+    exit_code
+}

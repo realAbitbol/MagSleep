@@ -1,0 +1,55 @@
+namespace magsleep.helper
+
+priv fn status_json_string(mut out: std.text.Builder, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c < 0x20 {
+            out.push_str("\\u00")
+            let hex = "0123456789abcdef"
+            out.push_byte(hex.byte((c >> 4).to_u64()))
+            out.push_byte(hex.byte((c & 0x0f).to_u64()))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+pub fn print_status() -> bool needs { magsleep.core.PosixSys } {
+    let config = magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
+    let revision: Option<str> = helper_revision()
+    let content_hash: Option<str> = match magsleep.core.executable_path() {
+        .Some(path) => magsleep.core.hex_sha256_of_file(path)
+        .None => .None
+    }
+    let out = std.text.Builder.with_capacity(256)
+    out.push_str("{\"contentHash\":")
+    match content_hash {
+        .Some(hash) => status_json_string(mut out, hash)
+        .None => out.push_str("null"),
+    }
+    out.push_str(",\"enabled\":")
+    out.push_bool(config.enabled)
+    out.push_str(",\"mode\":")
+    status_json_string(mut out, config.mode.raw_value())
+    out.push_str(",\"nightScheduleEnabled\":")
+    out.push_bool(config.night_schedule_enabled)
+    out.push_str(",\"revision\":")
+    match revision {
+        .Some(rev) => status_json_string(mut out, rev)
+        .None => out.push_str("null"),
+    }
+    out.push_str("}\n")
+    magsleep.core.write_all_str(1, out.finish(), 1000)
+}

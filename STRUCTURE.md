@@ -24,7 +24,7 @@ MagSleep/
 └── SECURITY.md            # Security policy
 ```
 
-## Directory Purposes
+## Packages
 
 **Sources/MagSleep/:**
 - Purpose: The AppKit menu bar app — UI, helper lifecycle, updates.
@@ -67,30 +67,21 @@ MagSleep/
 **dist/ and .build/:**
 - Purpose: Build outputs. `dist/` holds `MagSleep.app`, DMGs, and the Sparkle ZIP; `.build/` is SwiftPM intermediates. Both gitignored.
 
-## Key File Locations
+- Blood package files use `namespace magsleep.<area>`; core cross-references are fully qualified `magsleep.core.*`; no `import` statement exists.
+- FFI declarations live in `extern service` blocks; callbacks are `@c_fn` with no `needs` and open required services via nested `provide`.
+- AppKit/ObjC selectors use custom `ObjH` handles; nullable ObjC returns use `Option<ObjH>`; custom classes register through vendored `objc.ClassBuilder` with `_ctx` u64 ivar pointing to malloc'd `AppContext`.
+- Sparkle is runtime-loaded; no `-framework Sparkle`.
+- Tests are sibling `*_tests.blood` files using `blood test`.
 
 **Entry Points:** `Sources/MagSleep/MagSleepApp.swift` (app `@main`); `Sources/MagSleepHelper/MagSleepHelperMain.swift` (daemon `@main`, plus the `--reset` one-shot); `packaging/MagSleep.sdef` + `Sources/MagSleep/AppleScriptCommands.swift` (AppleScript/Shortcuts surface).
 **Configuration:** `Sources/MagSleepCore/Constants.swift` (paths, labels, `OperationMode`, `DaemonConfig`); `packaging/Info.plist` (bundle identity, Sparkle public key); `packaging/com.magsleep.helper.plist` (LaunchDaemon job); `Makefile` (VERSION default).
 **Core Logic:** `Sources/MagSleepCore/DaemonState.swift` (`RequestCommand`, `DaemonConfig.apply`, `LEDTarget`), `Sources/MagSleepCore/SocketCommandHandler.swift` (request dispatch), `Sources/MagSleepCore/SMC.swift` (LED writes).
 **Tests:** `Tests/MagSleepCoreTests/` — three files covering the shared core.
-**Build:** `scripts/build-app.sh`, `scripts/build-dmg.sh`, `Makefile`.
 **Release:** `scripts/release.sh` (local: validate + bump + commit + tag + push only), `.github/workflows/release.yml` (the actual build/publish), `scripts/sign-appcast.sh`, `scripts/virustotal-scan.sh`, `scripts/apply-vt-proof.py`, `scripts/verify-sparkle-key.swift`.
-
-## Naming Conventions
-
 **Files:** PascalCase matching the primary type: `HelperManager.swift`, `SocketServer.swift`, `StatusItemController.swift`. Core-library files are named after the domain concept: `DaemonState.swift`, `SocketProtocol.swift`, `LEDMode.swift`, `SunSchedule.swift`.
 **Directories:** PascalCase targets under `Sources/` (`MagSleep`, `MagSleepCore`, `MagSleepHelper`); lowercase test directory (`MagSleepCoreTests`); lowercase `packaging/`, `scripts/`, `appcast/`.
 **Types:** Public structs/enums in `MagSleepCore` (shared across processes); `final` classes for app/daemon objects; `@objc` names on sdef-backed AppleScript command classes (`SetLEDModeCommand`, `TurnLEDOffCommand`, `TurnLEDOnCommand`, `GetLEDStatusCommand`).
-**Wire commands:** Lowercase `kebab`/`colon` strings defined once as `RequestCommand` constants (`mode:sleep`, `mode:alwaysOff`, `enable`, `disable`, `nightschedule:on`, `nightschedule:off`) — never string-literal commands at call sites.
 **Tests:** `XCTestCase` classes named `<Area>Tests` (`DaemonConfigTests`, `LEDTargetTests`, `SocketProtocolTests`, `BoundedProcessTests`).
-
-## Where to Add New Code
-
-**New socket command:** Add the constant to `RequestCommand` (`Sources/MagSleepCore/DaemonState.swift`), the case to `DaemonConfig.apply`, a user-facing mapping in `LEDMode` if it is a mode, then cover the transition in `Tests/MagSleepCoreTests/`. The command string then flows unchanged through `SocketCommandHandler` → `PowerDaemon` → `HelperManager.sendRequest`.
-**New core logic (shared):** `Sources/MagSleepCore/<Name>.swift` — keep it pure and free of AppKit/Sparkle, and add an `XCTestCase` in `Tests/MagSleepCoreTests/` (new file or an existing one by theme).
 **New app UI or feature:** `Sources/MagSleep/<Name>.swift`, wired through `StatusItemController` (menu) or the app startup chain.
 **New daemon behavior:** `Sources/MagSleepHelper/<Name>.swift`, registered in `PowerDaemon.run()` (a notification source, timer, or socket path). Keep the `MagSleepHelperMain` entry point untouched for Lethen (the socket server itself lives in `MagSleepCore`, where the test target can reach it).
 **New AppleScript/Shortcuts command:** Add the sdef entry in `packaging/MagSleep.sdef` (`<cocoa class="…"/>`) and the `@objc` handler class in `Sources/MagSleep/AppleScriptCommands.swift` (mark it `// periphery:ignore - instantiated by AppKit from the sdef`).
-**New runtime shell script:** `scripts/<name>.sh`, bundled in `scripts/build-app.sh` (copy into `Contents/Resources` + `chmod +x`) and invoked via `HelperManager.runPrivilegedScript` if it needs admin.
-**New SwiftPM target:** Add to `Package.swift`; if the helper depends on it, include its path in the `helper-revision` computation in `scripts/build-app.sh` so helper-affecting changes still trigger reinstalls.
-**Tests:** Co-located in `Tests/MagSleepCoreTests/` as `*.swift` — pure-core logic is unit-tested there; the app and daemon are deliberately thin shells around the tested core.

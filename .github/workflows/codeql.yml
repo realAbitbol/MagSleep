@@ -1,10 +1,7 @@
 # Scheduled CodeQL analysis — replaces GitHub's default setup, which ran a
-# full scan (Swift is ~20 min) on EVERY push and clustered 3× during releases
-# (master + tag + CI commits), thrashing the Swift build into multi-hour stalls.
-#
-# This runs weekly (+ manual dispatch). The Swift analysis is the expensive one;
-# the Actions/Python jobs are seconds. Default setup was disabled in favor of
-# this so scans happen once a week, not on every push.
+# full scan on EVERY push and clustered 3× during releases. This runs weekly
+# (+ manual dispatch). The Actions/Python jobs are seconds. Default setup was
+# disabled in favor of this so scans happen once a week, not on every push.
 
 name: "CodeQL"
 
@@ -25,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ['actions', 'python', 'swift']
+        language: ['actions', 'python']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Initialize CodeQL

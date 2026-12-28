@@ -1,0 +1,63 @@
+/// CoreGraphics 64-bit Darwin geometry value types (`CgPoint`, `CgSize`, `CgRect`).
+///
+/// Each struct uses `@repr(C)` with `f64` (`CGFloat` on 64-bit Apple targets) fields so its
+/// memory layout and size match C's `CGPoint` (16 bytes), `CGSize` (16 bytes), and `CGRect`
+/// (32 bytes).
+namespace objc;
+
+/// A 2D point matching CoreGraphics `CGPoint` (16 bytes on 64-bit Darwin).
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct CgPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A 2D size matching CoreGraphics `CGSize` (16 bytes on 64-bit Darwin).
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct CgSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A 2D rectangle matching CoreGraphics `CGRect` (32 bytes on 64-bit Darwin).
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct CgRect {
+    pub origin: CgPoint,
+    pub size: CgSize,
+}
+
+/// Returns the origin point `(0.0, 0.0)`.
+pub fn CgPoint.zero() -> CgPoint {
+    CgPoint { x: 0.0, y: 0.0 }
+}
+
+/// Constructs a `CgPoint` from `x` and `y` coordinates.
+pub fn CgPoint.new(x: f64, y: f64) -> CgPoint {
+    CgPoint { x, y }
+}
+
+/// Returns the zero size `(0.0, 0.0)`.
+pub fn CgSize.zero() -> CgSize {
+    CgSize { width: 0.0, height: 0.0 }
+}
+
+/// Constructs a `CgSize` from `width` and `height`.
+pub fn CgSize.new(width: f64, height: f64) -> CgSize {
+    CgSize { width, height }
+}
+
+/// Returns the zero rectangle at `(0.0, 0.0)` with size `(0.0, 0.0)`.
+pub fn CgRect.zero() -> CgRect {
+    CgRect { origin: CgPoint.zero(), size: CgSize.zero() }
+}
+
+/// Constructs a `CgRect` from origin `(x, y)` and dimensions `(width, height)`.
+pub fn CgRect.new(x: f64, y: f64, width: f64, height: f64) -> CgRect {
+    CgRect {
+        origin: CgPoint.new(x, y),
+        size: CgSize.new(width, height),
+    }
+}

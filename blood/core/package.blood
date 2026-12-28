@@ -1,0 +1,9 @@
+Package {
+    name: "magsleep.core"
+    caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
+    test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
+    ffi: Ffi {
+        symbols: ["*"]
+        macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
+    }
+}

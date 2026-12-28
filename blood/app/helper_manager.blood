@@ -1,0 +1,61 @@
+namespace magsleep.app
+
+
+pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys } {
+    try {
+        let response = magsleep.core.send(command)?
+        if response.ok {
+            (true, "")
+        } else {
+            let err = match response.error { .Some(e) => e, .None => "" }
+            (false, err)
+        }
+    } catch {
+        e => (false, magsleep.core.ConnectionError.description(e))
+    }
+}
+
+pub fn run_install_script() -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+    let args = Vec.new()
+    args.push(bundled_revision())
+    run_privileged_script("install-helper.sh", args)
+}
+
+pub fn run_uninstall_script() -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+    run_privileged_script("uninstall-helper.sh", Vec.new())
+}
+
+pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Host } {
+    let attempts: u64 = 15
+    for _ in 0..attempts {
+        if magsleep.core.probe_default() {
+            return true
+        }
+        std.time.sleep(std.time.millis(1000))
+    }
+    magsleep.core.probe_default()
+}
+
+pub fn helper_status_details() -> (bool, bool, bool, magsleep.core.OperationMode, bool, Option<bool>) needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    let installed = helper_files_present()
+    if !installed {
+        return (false, false, false, .Sleep, false, .None)
+    }
+    let config = read_config()
+    let running = magsleep.core.probe_default()
+    let current = helper_file_is_current()
+    (true, running, config.enabled, config.mode, config.night_schedule_enabled, current)
+}
+
+pub fn remove_preferences_domain() needs { FoundationRaw, std.mem.Arena } {
+    let defaults = FoundationRaw.standard_defaults(FoundationRaw.nsuserdefaults())
+    let bid = bundle_identifier_str()
+    let bundle = nsstring_or_empty(bid)
+    FoundationRaw.defaults_remove_domain(defaults, bundle)
+}
+
+pub fn set_update_available(state: AppContext, available: bool) -> AppContext {
+    let s = state
+    s.updates_available = available
+    s
+}

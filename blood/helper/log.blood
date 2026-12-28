@@ -1,0 +1,13 @@
+namespace magsleep.helper
+
+pub fn log_info(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("magsleep-helper: $message")
+}
+
+pub fn log_error(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("magsleep-helper: error: $message")
+}
+
+pub fn log_line(message: str) needs { std.sys.Stdio } {
+    log_info(message)
+}

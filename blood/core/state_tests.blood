@@ -1,0 +1,194 @@
+namespace magsleep.core
+
+test "helper revision and content hash precedence" {
+    assert !should_reinstall_revision(.Some("e2e22d7"), "e2e22d7")
+    assert should_reinstall_revision(.Some("e2e22d7"), "deadbee")
+    assert should_reinstall_revision(.Some("1.2.3"), "e2e22d7")
+    assert should_reinstall_revision(.None, "e2e22d7")
+    assert should_reinstall_revision(.Some(""), "e2e22d7")
+    assert !should_reinstall_revision(.Some("unknown"), "unknown")
+    assert should_reinstall_revision(.Some("e2e22d7"), "unknown")
+    assert should_reinstall_content_hash(.Some("aaa"), .Some("bbb"))
+    assert !should_reinstall_content_hash(.Some("aaa"), .Some("aaa"))
+    assert !should_reinstall_content_hash(.None, .Some("aaa"))
+    assert !should_reinstall_content_hash(.Some("aaa"), .None)
+
+    assert installed_is_current(false, .Some("a"), .Some("b"), .Some("r"), "x").is_none()
+    assert !needs_upgrade(false, .Some("a"), .Some("b"), .Some("r"), "x")
+    assert installed_is_current(true, .Some("same"), .Some("same"), .Some("deadbee"), "e2e22d7") == .Some(true)
+    assert !needs_upgrade(true, .Some("same"), .Some("same"), .None, "e2e22d7")
+    assert installed_is_current(true, .Some("old"), .Some("new"), .Some("e2e22d7"), "e2e22d7") == .Some(false)
+    assert needs_upgrade(true, .Some("old"), .Some("new"), .Some("e2e22d7"), "e2e22d7")
+    assert installed_is_current(true, .None, .None, .Some("e2e22d7"), "e2e22d7") == .Some(true)
+    assert installed_is_current(true, .None, .None, .Some("deadbee"), "e2e22d7") == .Some(false)
+    assert installed_is_current(true, .None, .None, .Some("unknown"), "unknown") == .Some(true)
+    assert installed_is_current(true, .None, .None, .Some("e2e22d7"), "unknown") == .Some(false)
+    assert installed_is_current(true, .None, .None, .Some("unknown"), "e2e22d7") == .Some(false)
+    assert installed_is_current(true, .None, .None, .None, "e2e22d7") == .Some(false)
+    assert installed_is_current(true, .None, .None, .Some(""), "e2e22d7") == .Some(false)
+}
+
+test "daemon LED target precedence" {
+    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
+    let always_off = DaemonConfig.new(.AlwaysOff, true, false)
+    let disabled = DaemonConfig.new(.Sleep, false, false)
+
+    let state = DaemonLEDState.default()
+    assert state.target(sleep_mode, false) == .System
+    state.set_sleeping(true)
+    assert state.target(sleep_mode, false) == .Off
+    state.set_sleeping(false)
+    state.set_display_asleep(true)
+    assert state.target(sleep_mode, false) == .Off
+    state.set_display_asleep(false)
+    assert state.target(sleep_mode, false) == .System
+    assert state.target(always_off, false) == .Off
+    state.set_sleeping(true)
+    assert state.target(always_off, true) == .Off
+    let night_cfg = DaemonConfig.new(.Sleep, true, true)
+    let awake_state = DaemonLEDState.default()
+    assert awake_state.target(night_cfg, true) == .Off
+    assert awake_state.target(night_cfg, false) == .System
+    assert awake_state.target(sleep_mode, true) == .System
+    let sleeping_state = DaemonLEDState.new(true, true, .None)
+    assert sleeping_state.target(disabled, true) == .System
+}
+
+test "daemon LED write dedup and reassert" {
+    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
+    let always_off = DaemonConfig.new(.AlwaysOff, true, false)
+    let disabled = DaemonConfig.new(.Sleep, false, false)
+
+    let state = DaemonLEDState.default()
+    assert state.write_decision(sleep_mode, false) == .Some(.System)
+    state.mark_written(.System)
+    assert state.write_decision(sleep_mode, false).is_none()
+    assert state.reassert(sleep_mode, false, .None).write.is_none()
+
+    let off_state = DaemonLEDState.new(false, false, .Some(.Off))
+    assert off_state.write_decision(always_off, false) == .Some(.Off)
+    assert off_state.reassert(always_off, false, .Some(false)).write == .Some(.Off)
+
+    let failed_state = DaemonLEDState.default()
+    failed_state.set_sleeping(true)
+    assert failed_state.write_decision(sleep_mode, false) == .Some(.Off)
+    assert failed_state.write_decision(sleep_mode, false) == .Some(.Off)
+
+    let return_state = DaemonLEDState.new(true, false, .Some(.Off))
+    return_state.set_sleeping(false)
+    assert return_state.write_decision(sleep_mode, false) == .Some(.System)
+    return_state.mark_written(.System)
+    assert return_state.write_decision(sleep_mode, false).is_none()
+
+    let disabled_state = DaemonLEDState.new(true, true, .Some(.Off))
+    let outcome = disabled_state.reassert(disabled, true, .Some(true))
+    assert outcome.write.is_none()
+    assert !outcome.cleared_stale_sleep
+    assert disabled_state.is_sleeping
+    assert disabled_state.write_decision(disabled, false) == .Some(.System)
+    disabled_state.mark_written(.System)
+    assert disabled_state.write_decision(disabled, false).is_none()
+}
+
+test "daemon watchdog heals stale sleep only on authoritative awake" {
+    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
+    let stale = DaemonLEDState.new(true, true, .Some(.Off))
+    let healed = stale.reassert(sleep_mode, false, .Some(true))
+    assert healed.cleared_stale_sleep
+    assert !stale.is_sleeping
+    assert !stale.is_display_asleep
+    assert healed.write == .Some(.System)
+
+    let asleep_state = DaemonLEDState.new(true, true, .Some(.Off))
+    let asleep = asleep_state.reassert(sleep_mode, false, .Some(false))
+    assert !asleep.cleared_stale_sleep
+    assert asleep_state.is_sleeping
+    assert asleep.write == .Some(.Off)
+
+    let unknown_state = DaemonLEDState.new(true, true, .Some(.Off))
+    let unknown = unknown_state.reassert(sleep_mode, false, .None)
+    assert !unknown.cleared_stale_sleep
+    assert unknown_state.is_sleeping
+    assert unknown_state.is_display_asleep
+    assert unknown.write == .Some(.Off)
+
+    let awake_state = DaemonLEDState.new(false, false, .Some(.Off))
+    let awake = awake_state.reassert(sleep_mode, false, .Some(true))
+    assert !awake.cleared_stale_sleep
+    assert awake.write == .Some(.System)
+}
+
+test "system power state parsing and startup seed" {
+    assert SystemPowerState.is_awake(.Some(4), .Some(4)) == .Some(true)
+    for current in 0..4 {
+        assert SystemPowerState.is_awake(.Some(current.to_i32()), .Some(4)) == .Some(false)
+    }
+    assert SystemPowerState.is_awake(.Some(5), .Some(4)).is_none()
+    assert SystemPowerState.is_awake(.None, .Some(4)).is_none()
+    assert SystemPowerState.is_awake(.Some(4), .None).is_none()
+    assert SystemPowerState.is_awake(.Some(0), .Some(0)).is_none()
+    assert SystemPowerState.is_awake(.Some(-1), .Some(4)).is_none()
+
+    assert !SystemPowerState.initial_sleeping(.Some(true), true)
+    assert SystemPowerState.initial_sleeping(.Some(false), false)
+    assert SystemPowerState.initial_sleeping(.None, true)
+    assert !SystemPowerState.initial_sleeping(.None, false)
+}
+
+test "display power state framebuffer decision" {
+    let internal_off = Framebuffer.new(.Some(0), .Some(false))
+    let internal_on = Framebuffer.new(.Some(10_915_866), .Some(false))
+    let external = Framebuffer.new(.Some(500), .Some(true))
+
+    assert is_display_asleep([internal_off], .Some(false)) == .Some(true)
+    assert is_display_asleep([internal_off], .None) == .Some(true)
+    let no_external_flag = Framebuffer.new(.Some(0), .None)
+    assert is_display_asleep([no_external_flag], .Some(false)) == .Some(true)
+    assert is_display_asleep([internal_on], .Some(false)) == .Some(false)
+    assert is_display_asleep([internal_off, internal_on], .Some(false)) == .Some(false)
+    assert is_display_asleep([internal_off, external], .Some(false)) == .Some(true)
+    assert is_display_asleep([internal_on, external], .Some(false)) == .Some(false)
+    assert is_display_asleep([], .Some(false)).is_none()
+    assert is_display_asleep([external], .Some(false)).is_none()
+    let no_brightness = Framebuffer.new(.None, .Some(false))
+    assert is_display_asleep([no_brightness], .Some(false)).is_none()
+    assert is_display_asleep([internal_off, external], .Some(true)).is_none()
+    assert is_display_asleep([internal_off], .Some(true)) == .Some(true)
+    assert is_display_asleep([internal_on, external], .Some(true)) == .Some(false)
+
+    assert has_internal_framebuffer([internal_off])
+    assert has_internal_framebuffer([external, internal_on])
+    assert !has_internal_framebuffer([])
+    assert !has_internal_framebuffer([external])
+    assert !has_internal_framebuffer([no_brightness])
+}
+
+test "display sleep integrates with daemon LED state" {
+    let config = DaemonConfig.new(.Sleep, true, false)
+    let state = DaemonLEDState.new(false, false, .Some(.System))
+    let internal_off = Framebuffer.new(.Some(0), .Some(false))
+    let external = Framebuffer.new(.Some(500), .Some(true))
+    let internal_on = Framebuffer.new(.Some(10_915_866), .Some(false))
+
+    let asleep = is_display_asleep([internal_off, external], .Some(false)) ?? false
+    assert asleep
+    state.set_display_asleep(asleep)
+    assert state.write_decision(config, false) == .Some(.Off)
+    state.mark_written(.Off)
+    let awake = is_display_asleep([internal_on], .Some(false)) ?? true
+    assert !awake
+    state.set_display_asleep(awake)
+    assert state.write_decision(config, false) == .Some(.System)
+    state.mark_written(.System)
+    assert state.write_decision(config, false).is_none()
+
+    let disabled = DaemonConfig.new(.Sleep, false, false)
+    let enabled = DaemonConfig.new(.Sleep, true, false)
+    let state2 = DaemonLEDState.new(false, false, .Some(.System))
+    let off2 = is_display_asleep([internal_off], .Some(false)) ?? false
+    state2.set_display_asleep(off2)
+    assert state2.is_display_asleep
+    assert state2.write_decision(disabled, false).is_none()
+    assert state2.reassert(disabled, false, .Some(true)).write.is_none()
+    assert state2.write_decision(enabled, false) == .Some(.Off)
+}

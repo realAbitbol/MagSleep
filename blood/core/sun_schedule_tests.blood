@@ -1,0 +1,67 @@
+namespace magsleep.core
+
+priv fn ss_utc_hour_min(epoch: i64) -> (u32, u32) {
+    let day = ((epoch % 86400) + 86400) % 86400
+    let hour = day / 3600
+    let minute = (day % 3600) / 60
+    (hour.to_u32(), minute.to_u32())
+}
+
+test "sun schedule parses corebrightnessdiag output and ignores sibling keys" {
+    let sample = "Night Shift Sunset/Sunrise\n{\n    isDaylight = 0;\n    nextSunrise = \"2026-08-08 04:37:06 +0000\";\n    nextSunset = \"2026-08-08 18:54:29 +0000\";\n    previousSunrise = \"2026-08-06 04:34:43 +0000\";\n    previousSunset = \"2026-08-06 18:57:22 +0000\";\n    sunrise = \"2026-08-07 04:35:54 +0000\";\n    sunset = \"2026-08-07 18:55:56 +0000\";\n}\n"
+    match SunSchedule.parsing(sample) {
+        .Some(schedule) => {
+            let hm = ss_utc_hour_min(schedule.sunrise)
+            assert hm.0 == 4 && hm.1 == 35
+            let hm2 = ss_utc_hour_min(schedule.sunset)
+            assert hm2.0 == 18 && hm2.1 == 55
+        }
+        .None => assert false,
+    }
+    assert SunSchedule.parsing("not a sun schedule").is_none()
+    assert SunSchedule.parsing("").is_none()
+    assert SunSchedule.parsing("sunrise = \"2026-08-07 04:35:54 +0000\";").is_none()
+
+    let reordered = "nextSunset = \"2026-08-08 18:54:29 +0000\";\nsunrise = \"2026-08-07 04:35:54 +0000\";\nsunset = \"2026-08-07 18:55:56 +0000\";\nnextSunrise = \"2026-08-08 04:37:06 +0000\";"
+    match SunSchedule.parsing(reordered) {
+        .Some(schedule) => {
+            assert ss_utc_hour_min(schedule.sunrise).0 == 4
+            assert ss_utc_hour_min(schedule.sunset).0 == 18
+        }
+        .None => assert false,
+    }
+}
+
+test "day night schedule boundaries and fallback window" {
+    provide { PosixSys } {
+        let fixture = "sunrise = \"2026-08-07 04:00:00 +0000\";\nsunset = \"2026-08-07 20:00:00 +0000\";"
+        let schedule = match SunSchedule.parsing(fixture) {
+            .Some(s) => s
+            .None => {
+                assert false
+                return
+            }
+        }
+        let midnight = parse_utc_datetime_epoch("2026-08-07 00:00:00 +0000") ?? 0
+        let noon = parse_utc_datetime_epoch("2026-08-07 12:00:00 +0000") ?? 0
+        let sunrise = parse_utc_datetime_epoch("2026-08-07 04:00:00 +0000") ?? 0
+        let sunset = parse_utc_datetime_epoch("2026-08-07 20:00:00 +0000") ?? 0
+        let before_sunrise = parse_utc_datetime_epoch("2026-08-07 03:59:00 +0000") ?? 0
+        let after_sunset = parse_utc_datetime_epoch("2026-08-07 20:01:00 +0000") ?? 0
+        assert DayNight.is_night(midnight, .Some(schedule), .None)
+        assert !DayNight.is_night(noon, .Some(schedule), .None)
+        assert !DayNight.is_night(sunrise, .Some(schedule), .None)
+        assert DayNight.is_night(sunset, .Some(schedule), .None)
+        assert DayNight.is_night(before_sunrise, .Some(schedule), .None)
+        assert DayNight.is_night(after_sunset, .Some(schedule), .None)
+
+        let now = now_epoch_seconds()
+        assert DayNight.is_night(local_epoch_with_hour(now, 20, 0, 0), .None, .Some((20, 7)))
+        assert DayNight.is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .Some((20, 7)))
+        assert DayNight.is_night(local_epoch_with_hour(now, 6, 0, 0), .None, .Some((20, 7)))
+        assert !DayNight.is_night(local_epoch_with_hour(now, 7, 0, 0), .None, .Some((20, 7)))
+        assert !DayNight.is_night(local_epoch_with_hour(now, 19, 0, 0), .None, .Some((20, 7)))
+        assert !DayNight.is_night(local_epoch_with_hour(now, 12, 0, 0), .None, .Some((20, 7)))
+        assert !DayNight.is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .None)
+    }
+}

@@ -118,9 +118,16 @@ jobs:
       - name: Show Swift toolchain
         run: swift --version
 
+      - name: Show Blood toolchain
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version
+
       # Mirrors `make release`: nothing is published unless tests pass.
       - name: Run tests
-        run: swift test
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood test
 
       - name: Build app bundle
         run: scripts/build-app.sh "${{ steps.version.outputs.version }}"

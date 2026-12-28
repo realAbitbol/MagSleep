@@ -1,0 +1,193 @@
+namespace magsleep.core
+
+// Signing-independent content hash of a Mach-O executable. Mirrors
+// MachOContentHash (Swift original): choose the thin/fat arm64 slice, zero the load
+// command fields that codesign legitimately rewrites, hash everything before
+// the signature blob, lowercase hex SHA-256.
+
+const MH_MAGIC_64: u32 = 0xfeedfacf
+const FAT_MAGIC: u32 = 0xcafebabe
+const FAT_MAGIC_64: u32 = 0xcafebabf
+const CPU_TYPE_ARM64: u32 = 0x0100000c
+const LC_SEGMENT_64: u32 = 0x19
+const LC_CODE_SIGNATURE: u32 = 0x1d
+
+priv fn u32_le(data: [u8], at: u64) -> Option<u32> {
+    if at + 4 > data.len() {
+        return .None
+    }
+    .Some(data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16) | (data[at + 3].to_u32() << 24))
+}
+
+priv fn u32_be(data: [u8], at: u64) -> Option<u32> {
+    if at + 4 > data.len() {
+        return .None
+    }
+    .Some((data[at].to_u32() << 24) | (data[at + 1].to_u32() << 16) | (data[at + 2].to_u32() << 8) | data[at + 3].to_u32())
+}
+
+priv fn u64_be(data: [u8], at: u64) -> Option<u64> {
+    if at + 8 > data.len() {
+        return .None
+    }
+    let out: u64 = 0
+    for i in 0..8 {
+        out = (out << 8) | data[at + i].to_u64()
+    }
+    .Some(out)
+}
+
+priv fn segname_is_linkedit(data: [u8], at: u64) -> bool {
+    if at + 16 > data.len() {
+        return false
+    }
+    let target = "__LINKEDIT"
+    for i in 0..10 {
+        if data[at + i] != target.byte(i) {
+            return false
+        }
+    }
+    for i in 10..16 {
+        if data[at + i] != 0 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn arm64_slice(data: [u8]) -> Option<Vec<u8>> {
+    if data.len() < 4 {
+        return .None
+    }
+    let thin_magic = u32_le(data, 0) ?? return .None
+    if thin_magic == MH_MAGIC_64 {
+        if data.len() < 8 {
+            return .None
+        }
+        if (u32_le(data, 4) ?? 0) != CPU_TYPE_ARM64 {
+            return .None
+        }
+        let out = Vec.with_capacity(data.len())
+        out.push_bytes(data)
+        return .Some(out)
+    }
+    if data.len() < 8 {
+        return .None
+    }
+    let magic = u32_be(data, 0) ?? return .None
+    if magic != FAT_MAGIC && magic != FAT_MAGIC_64 {
+        return .None
+    }
+    let is64 = magic == FAT_MAGIC_64
+    let nfat = u32_be(data, 4) ?? return .None
+    let entry_width: u64 = if is64 { 32 } else { 20 }
+    let entry_offset: u64 = 8
+    for _ in 0..nfat {
+        if entry_offset + entry_width > data.len() {
+            return .None
+        }
+        let cputype = u32_be(data, entry_offset) ?? return .None
+        if cputype == CPU_TYPE_ARM64 {
+            let offset = if is64 {
+                u64_be(data, entry_offset + 8) ?? return .None
+            } else {
+                (u32_be(data, entry_offset + 8) ?? return .None).to_u64()
+            }
+            let size = if is64 {
+                u64_be(data, entry_offset + 16) ?? return .None
+            } else {
+                (u32_be(data, entry_offset + 12) ?? return .None).to_u64()
+            }
+            if size > data.len() || offset > data.len() - size {
+                return .None
+            }
+            let start = offset
+            let end = start + size
+            let out = Vec.with_capacity(size)
+            for i in start..end {
+                out.push(data[i])
+            }
+            return .Some(out)
+        }
+        entry_offset += entry_width
+    }
+    .None
+}
+
+priv fn zero_range(mut bytes: Vec<u8>, range: Option<(u64, u64)>) {
+    match range {
+        .None => {}
+        .Some(bounds) => {
+            if bounds.1 <= bytes.len() {
+                for i in bounds.0..bounds.1 {
+                    bytes[i] = 0
+                }
+            }
+        }
+    }
+}
+
+pub fn hex_sha256_of_bytes(data: [u8]) -> Option<str> {
+    let slice = arm64_slice(data) ?? return .None
+    if slice.len() < 32 {
+        return .None
+    }
+    if (u32_le(slice.view_of(), 0) ?? 0) != MH_MAGIC_64 {
+        return .None
+    }
+    let ncmds = u32_le(slice.view_of(), 16) ?? return .None
+    let offset: u64 = 32
+    let link_vm: Option<(u64, u64)> = .None
+    let link_file: Option<(u64, u64)> = .None
+    let sig_size: Option<(u64, u64)> = .None
+    let data_off: Option<u64> = .None
+
+    for _ in 0..ncmds {
+        if offset + 8 > slice.len() {
+            return .None
+        }
+        let cmd = u32_le(slice.view_of(), offset) ?? return .None
+        let cmdsize = (u32_le(slice.view_of(), offset + 4) ?? return .None).to_u64()
+        if cmdsize < 8 || offset + cmdsize > slice.len() {
+            return .None
+        }
+        if cmd == LC_SEGMENT_64 {
+            if segname_is_linkedit(slice.view_of(), offset + 8) {
+                link_vm = .Some((offset + 32, offset + 40))
+                link_file = .Some((offset + 48, offset + 56))
+            }
+        } else if cmd == LC_CODE_SIGNATURE {
+            data_off = .Some((u32_le(slice.view_of(), offset + 8) ?? return .None).to_u64())
+            sig_size = .Some((offset + 12, offset + 16))
+        }
+        offset += cmdsize
+    }
+
+    let end = data_off ?? slice.len()
+    if end == 0 || end > slice.len() {
+        return .None
+    }
+    let bytes = Vec.with_capacity(end)
+    for i in 0..end {
+        bytes.push(slice[i])
+    }
+    zero_range(mut bytes, link_vm)
+    zero_range(mut bytes, link_file)
+    zero_range(mut bytes, sig_size)
+
+    let digest = std.crypto.sha256(bytes.view_of())
+    let out = std.text.Builder.with_capacity(64)
+    for i in 0..32 {
+        let b = digest[i]
+        out.push_byte(HEX_LOWER.byte((b >> 4).to_u64()))
+        out.push_byte(HEX_LOWER.byte((b & 0x0f).to_u64()))
+    }
+    .Some(out.finish())
+}
+
+pub const HEX_LOWER: str = "0123456789abcdef"
+
+pub fn hex_sha256_of_file(path: str) -> Option<str> needs { PosixSys } {
+    let bytes = read_file_bytes(path) ?? return .None
+    hex_sha256_of_bytes(bytes.view_of())
+}

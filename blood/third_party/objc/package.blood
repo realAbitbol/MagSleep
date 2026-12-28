@@ -1,0 +1,45 @@
+/// `objc`: Objective-C interop handles, `MainThread`, and the `blood_objc_try` exception guards the
+/// compiler writes into a Darwin program's runtime.
+Package {
+    name: "objc"
+    caps: []
+    test_caps: [.Fs, .Env, .Process]
+    ffi: Ffi {
+        symbols: [
+            "objc_*",
+            "sel_*",
+            "_Block_*",
+            "blood_objc_*",
+            "calloc",
+            "free",
+            "class_addIvar",
+            "class_addMethod",
+            "class_addProtocol",
+            "class_conformsToProtocol",
+            "class_getInstanceSize",
+            "class_getInstanceVariable",
+            "class_getName",
+            "class_getSuperclass",
+            "ivar_getOffset",
+            "object_getClass",
+            "protocol_getName",
+            "pthread_main_np",
+            "_dispatch_main_q",
+            "dispatch_async_f",
+            "NSException",
+            "NSObject",
+            "NSString",
+            "alloc",
+            "init",
+            "magicNumber",
+            "new",
+            "raise:format:",
+            "setTag:",
+            "stringWithUTF8String:",
+            "tag",
+        ]
+        macos: Link {
+            frameworks: ["Foundation"]
+        }
+    }
+}

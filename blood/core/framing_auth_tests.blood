@@ -1,0 +1,145 @@
+namespace magsleep.core
+
+test "framing extracts first line and newline rules" {
+    match consume(std.bytes.of_str("{\"id\":\"a\"}\n").view_of()) {
+        .Line(line) => assert line == "{\"id\":\"a\"}"
+        _ => assert false,
+    }
+    match consume(std.bytes.of_str("first\nsecond\n").view_of()) {
+        .Line(line) => assert line == "first"
+        _ => assert false,
+    }
+    match consume(std.bytes.of_str("{\"id\"").view_of()) {
+        .Incomplete => {}
+        _ => assert false,
+    }
+    match consume([]) {
+        .Incomplete => {}
+        _ => assert false,
+    }
+    let limit_bytes: [u8; 4096] = [0x41; 4096]
+    match consume(limit_bytes) {
+        .Incomplete => {}
+        _ => assert false,
+    }
+    let line_text = std.text.repeat("A", 4095)
+    let exact = std.bytes.Bytes.with_capacity(4096)
+    exact.push_str(line_text)
+    exact.push_byte('\n')
+    match consume(exact.view_of()) {
+        .Line(line) => assert line == line_text
+        _ => assert false,
+    }
+    let over: [u8; 4097] = [0x41; 4097]
+    match consume(over) {
+        .TooLarge => {}
+        _ => assert false,
+    }
+    let with_newline_over = std.bytes.Bytes.with_capacity(4097)
+    with_newline_over.push_bytes(limit_bytes)
+    with_newline_over.push_byte('\n')
+    match consume(with_newline_over.view_of()) {
+        .TooLarge => {}
+        _ => assert false,
+    }
+    match consume([0xFF, 0xFE, 0x0A]) {
+        .Line(line) => assert line == ""
+        _ => assert false,
+    }
+    match consume([0x7B, 0x7D, 0x0D, 0x0A]) {
+        .Line(line) => assert line == "{}\r"
+        _ => assert false,
+    }
+}
+
+test "peer authorization is fail closed" {
+    assert is_peer_allowed(.Some(0), .Some(501))
+    assert is_peer_allowed(.Some(0), .None)
+    assert is_peer_allowed(.Some(501), .Some(501))
+    assert !is_peer_allowed(.Some(502), .Some(501))
+    assert !is_peer_allowed(.Some(501), .None)
+    assert !is_peer_allowed(.None, .Some(501))
+    assert !is_peer_allowed(.None, .None)
+}
+
+test "socket command handler outcomes" {
+    let request = SocketRequest { id: "r1", cmd: CMD_MODE_SLEEP }
+    let unauth = handle_command(request, false, DaemonConfig.default())
+    assert !unauth.response.ok
+    assert unauth.new_config.is_none()
+    match unauth.response.error {
+        .Some(message) => assert message == "unauthorized"
+        .None => assert false,
+    }
+
+    let request2 = SocketRequest { id: "r1", cmd: CMD_MODE_SLEEP }
+    let ok = handle_command(request2, true, DaemonConfig.new(.AlwaysOff, false, false))
+    assert ok.response.ok
+    assert ok.response.error.is_none()
+    match (ok.response.config, ok.new_config) {
+        (.Some(a), .Some(b)) => {
+            assert a.mode == .Sleep
+            assert a.enabled
+            assert b.mode == .Sleep
+            assert b.enabled
+        }
+        _ => assert false,
+    }
+
+    let unknown = handle_command(SocketRequest { id: "u1", cmd: "bogus-command" }, true, DaemonConfig.default())
+    assert !unknown.response.ok
+    assert unknown.new_config.is_none()
+    match unknown.response.error {
+        .Some(message) => assert message == "unknown command"
+        .None => assert false,
+    }
+
+    let disabled = handle_command(SocketRequest { id: "d1", cmd: CMD_DISABLE }, true, DaemonConfig.default())
+    assert disabled.response.ok
+    match disabled.new_config {
+        .Some(c) => assert !c.enabled
+        .None => assert false,
+    }
+}
+
+test "unix socket address encodes path and rejects too long" {
+    let addr = match make_sock_addr("/var/run/magsleep.sock") {
+        .Ok(a) => a
+        .Err(_) => SockAddrUn.zero()
+    }
+    assert addr.sun_family == AF_UNIX.to_u8()
+    assert addr.path_text() == "/var/run/magsleep.sock"
+    let long_path = std.text.repeat("x", 200)
+    match make_sock_addr(long_path) {
+        .Err(e) => assert e == .PathTooLong
+        .Ok(_) => assert false,
+    }
+}
+
+test "LED mode mapping and parsing" {
+    assert LEDMode.socket_command(.Sleep) == CMD_MODE_SLEEP
+    assert LEDMode.socket_command(.AlwaysOff) == CMD_MODE_ALWAYS_OFF
+    assert LEDMode.socket_command(.Disabled) == CMD_DISABLE
+    match LEDMode.operation_mode(.Sleep) {
+        .Some(m) => assert m == .Sleep
+        .None => assert false,
+    }
+    match LEDMode.operation_mode(.AlwaysOff) {
+        .Some(m) => assert m == .AlwaysOff
+        .None => assert false,
+    }
+    assert LEDMode.operation_mode(.Disabled).is_none()
+    match LEDMode.from_raw("sleep") {
+        .Some(m) => assert m == .Sleep
+        .None => assert false,
+    }
+    match LEDMode.from_raw("alwaysOff") {
+        .Some(m) => assert m == .AlwaysOff
+        .None => assert false,
+    }
+    match LEDMode.from_raw("disabled") {
+        .Some(m) => assert m == .Disabled
+        .None => assert false,
+    }
+    assert LEDMode.from_raw("bogus").is_none()
+}

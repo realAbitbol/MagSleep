@@ -1,0 +1,113 @@
+namespace magsleep.app
+
+
+pub fn script_failure_obj(this_h: ObjH, message: str) -> ObjH needs { CommandRaw, FoundationRaw, std.mem.Arena } {
+    CommandRaw.set_script_error_number(this_h, -1700)
+    CommandRaw.set_script_error_string(this_h, nsstring_or_empty(message))
+    ObjH.zero()
+}
+
+pub fn script_send_command_result(command: str) -> Result<(), str> needs { magsleep.core.PosixSys } {
+    let (ok, err) = send_command(command)
+    if ok {
+        .Ok(())
+    } else if err.len() > 0 {
+        .Err(err)
+    } else {
+        .Err("The helper rejected the request")
+    }
+}
+
+pub fn set_mode_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
+    let direct = match CommandRaw.direct_parameter(this_h) {
+        .Some(value) => value
+        .None => return script_failure_obj(this_h, "Expected a mode: sleep, alwaysOff, or disabled.")
+    }
+    let raw = objc_to_str(direct)
+    let mode = match magsleep.core.LEDMode.from_raw(raw) {
+        .Some(m) => m
+        .None => return script_failure_obj(this_h, "Unknown mode '$raw'; expected sleep, alwaysOff, or disabled.")
+    }
+    match script_send_command_result(magsleep.core.LEDMode.socket_command(mode)) {
+        .Ok(_) => ObjH.zero()
+        .Err(err) => script_failure_obj(this_h, err)
+    }
+}
+
+pub fn turn_off_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
+    match script_send_command_result(magsleep.core.LEDMode.socket_command(.AlwaysOff)) {
+        .Ok(_) => ObjH.zero()
+        .Err(err) => script_failure_obj(this_h, err)
+    }
+}
+
+pub fn turn_on_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
+    match script_send_command_result(magsleep.core.LEDMode.socket_command(.Disabled)) {
+        .Ok(_) => ObjH.zero()
+        .Err(err) => script_failure_obj(this_h, err)
+    }
+}
+
+pub fn get_status_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
+    let details = helper_status_details()
+    let description = magsleep.core.describe_led_status(details.0, details.1, details.2, details.3)
+    nsstring_or_empty(description)
+}
+
+pub fn get_status_details_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
+    let (installed, running, enabled, mode, night, current) = helper_status_details()
+    let dict = FoundationRaw.dictionary(FoundationRaw.nsmutabledict())
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(installed), nsstring_static("installed"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(running), nsstring_static("running"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(enabled), nsstring_static("enabled"))
+    FoundationRaw.dict_set_object(dict, nsstring_or_empty(mode.raw_value()), nsstring_static("mode"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(night), nsstring_static("nightSchedule"))
+    if installed {
+        match current {
+            .Some(is_current) => {
+                FoundationRaw.dict_set_object(dict, nsnumber_bool(is_current), nsstring_static("helperUpToDate"))
+            }
+            .None => {}
+        }
+    }
+    dict
+}
+
+@c_fn("ms_set_mode_impl")
+pub fn set_mode_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        let result = set_mode_command(self_h)
+        ptr_from_obj(result)
+    }
+}
+
+@c_fn("ms_turn_off_impl")
+pub fn turn_off_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        ptr_from_obj(turn_off_command(self_h))
+    }
+}
+
+@c_fn("ms_turn_on_impl")
+pub fn turn_on_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        ptr_from_obj(turn_on_command(self_h))
+    }
+}
+
+@c_fn("ms_get_status_impl")
+pub fn get_status_impl(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        ptr_from_obj(get_status_command())
+    }
+}
+
+@c_fn("ms_get_details_impl")
+pub fn get_details_impl(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        ptr_from_obj(get_status_details_command())
+    }
+}

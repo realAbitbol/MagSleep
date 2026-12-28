@@ -21,35 +21,24 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "macOS $(sw_vers -productVersion) · $(swift --version 2>&1 | head -1)"
-
-ARCH_FLAGS="--arch arm64"
-swift build -c release $ARCH_FLAGS
-BIN_DIR="$(swift build -c release $ARCH_FLAGS --show-bin-path)"
-
+echo "macOS $(sw_vers -productVersion) · $(blood --version 2>&1 | head -1)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 
-cp "$BIN_DIR/MagSleep" "$APP/Contents/MacOS/MagSleep"
-cp "$BIN_DIR/magsleep-helper" "$APP/Contents/Resources/magsleep-helper"
+blood build magsleep.app.main --target macos-arm64 -o "$APP/Contents/MacOS/MagSleep"
+blood build magsleep.helper.main --target macos-arm64 -o "$APP/Contents/Resources/magsleep-helper"
+
 cp packaging/com.magsleep.helper.plist "$APP/Contents/Resources/"
 cp packaging/MagSleep.sdef "$APP/Contents/Resources/"
-cp scripts/install-helper.sh scripts/uninstall-helper.sh \
-    "$APP/Contents/Resources/"
-# Sparkle framework (SwiftPM puts it in the build bin dir; versioned bundle,
-# so preserve symlinks with cp -R). Signed ad-hoc along with the app below.
-cp -R "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/"
+cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp scripts/install-helper.sh scripts/uninstall-helper.sh "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/"*.sh "$APP/Contents/Resources/magsleep-helper"
 
-# Helper revision: the last commit that touched helper-affecting code (the
-# helper binary, the shared core it links, its LaunchDaemon plist, or the
-# install script). The app compares the revision written at install time
-# against this to decide whether to reinstall — so the unchanged helper is
-# never reinstalled on a plain app update. "unknown" (no git, e.g. a tarball
-# build) keeps the legacy always-reinstall behavior.
+scripts/fetch-sparkle.sh
+cp -R .build/sparkle/Sparkle.framework "$APP/Contents/Frameworks/"
+
 HELPER_REV="$(git log -1 --format=%h -- \
-    Sources/MagSleepHelper Sources/MagSleepCore \
-    packaging/com.magsleep.helper.plist scripts/install-helper.sh 2>/dev/null || true)"
+    blood/core blood/helper packaging/com.magsleep.helper.plist scripts/install-helper.sh 2>/dev/null || true)"
 if [ -z "$HELPER_REV" ]; then
     HELPER_REV="unknown"
 fi
@@ -85,33 +74,7 @@ JSON
 sed -e "s/MAGSLEEP_VERSION/$VERSION/" -e "s/MAGSLEEP_BUILD/$BUILD_NUMBER/" \
     packaging/Info.plist > "$APP/Contents/Info.plist"
 
-# Minimal template icon via SF Symbol rendered to icns if possible; otherwise skip.
-if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-    ICON_TMP="$DIST/icon-work"
-    rm -rf "$ICON_TMP"
-    mkdir -p "$ICON_TMP/AppIcon.iconset"
-    # Generate a simple PNG with Swift/AppKit if make-icon exists; else use a solid color.
-    if [ -f scripts/make-icon.swift ]; then
-        swift scripts/make-icon.swift "$ICON_TMP/AppIcon.png" >/dev/null
-        for s in 16 32 128 256 512; do
-            sips -z $s $s "$ICON_TMP/AppIcon.png" --out "$ICON_TMP/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
-            d=$((s * 2))
-            sips -z $d $d "$ICON_TMP/AppIcon.png" --out "$ICON_TMP/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
-        done
-        iconutil -c icns "$ICON_TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
-    fi
-    rm -rf "$ICON_TMP"
-fi
-
-# Sign the helper with an explicit identifier (com.magsleep.helper) so its
-# cdhash is preserved by the bundle-level --deep re-sign below — this is what
-# lets install-helper.sh verify the installed binary against the pin.
 codesign --force --sign - -i com.magsleep.helper "$APP/Contents/Resources/magsleep-helper"
-# Integrity pin for install-helper.sh (the helper will later run as root): the
-# cdhash of the signed helper exactly as shipped in the bundle. Written BEFORE
-# the bundle-level sign so it is sealed into Resources, and valid both before
-# and after the --deep re-sign (same identifier). install-helper.sh refuses to
-# install if either the bundle signature or this pin doesn't match the binary.
 HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p')"
 if [ -n "$HELPER_CDHASH" ]; then
     printf '%s' "$HELPER_CDHASH" > "$APP/Contents/Resources/helper-cdhash.txt"

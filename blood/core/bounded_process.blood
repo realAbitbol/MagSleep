@@ -1,0 +1,45 @@
+namespace magsleep.core
+
+pub const MAX_PROCESS_OUTPUT_BYTES: u64 = 4 * 1024 * 1024
+
+@derive(Eq, Show)
+pub struct BoundedProcessResult {
+    pub termination_status: i32
+    pub stdout: Vec<u8>
+    pub stderr: Vec<u8>
+    pub timed_out: bool
+}
+
+pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds: f64) -> BoundedProcessResult needs { std.sys.Process } {
+    let cmd = std.sys.command(executable)
+    for arg in arguments {
+        std.sys.arg(mut cmd, arg)
+    }
+    let ns_f = timeout_seconds * 1_000_000_000.0
+    let ns = if ns_f <= 0.0 { 1 } else { ns_f.to_u64() }
+    std.sys.timeout(mut cmd, ns)
+    let out = try {
+        std.sys.run_bytes(cmd, MAX_PROCESS_OUTPUT_BYTES)?
+    } catch {
+        e => {
+            let timed = e.kind is .TimedOut
+            return BoundedProcessResult {
+                termination_status: if timed { 137 } else { -1 },
+                stdout: Vec.new(),
+                stderr: Vec.new(),
+                timed_out: timed,
+            }
+        }
+    }
+    let status: i32 = match out.status {
+        .Code { code } => code.to_i32()
+        .Signal { number } => 128 + number.to_i32()
+        .Unknown => -1,
+    }
+    BoundedProcessResult {
+        termination_status: status,
+        stdout: out.stdout,
+        stderr: out.stderr,
+        timed_out: out.timed_out,
+    }
+}

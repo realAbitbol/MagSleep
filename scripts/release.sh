@@ -72,7 +72,7 @@ sed -i '' -E \
 sed -i '' -E "s/^VERSION \?= .*/VERSION ?= $VERSION/" Makefile
 
 # Commit + tag + push. --no-verify: the commit only touches docs/config (no
-# Swift), and the release is gated by CI's `swift test` anyway — a stale-tool
+# runtime code), and the release is gated by CI's `blood test` anyway — a stale-tool
 # failure in the pre-commit hook must not block the release.
 git add README.md CHANGELOG.md Makefile
 if git diff --cached --quiet; then

@@ -1,0 +1,87 @@
+namespace magsleep.app
+
+
+pub fn add_menu_item(
+    menu: ObjH,
+    target: ObjH,
+    title: str,
+    key: str,
+    tag: i64,
+    symbol: str,
+    tooltip: str,
+) -> Option<ObjH> needs { AppKitRaw, FoundationRaw, objc.Runtime, std.mem.Arena } {
+    let made = try { make_menu_item(title, "menuAction:", key, target)? } catch { std.Malformed { .. } => return .None }
+    AppKitRaw.item_set_tag(made, tag)
+    if symbol.len() > 0 {
+        set_item_image(made, symbol)
+    }
+    if tooltip.len() > 0 {
+        set_item_tooltip(made, tooltip)
+    }
+    AppKitRaw.menu_add_item(menu, made)
+    .Some(made)
+}
+
+pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, ButtonRaw, FoundationRaw, objc.Runtime, std.mem.Arena } {
+    let menu = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsmenu()))
+    AppKitRaw.menu_set_autoenables(menu, 0u8)
+    let target = state.target
+
+    // Version header.
+    let version_title = nsstring_or_empty("MagSleep v${app_version()}")
+    let version_item = AppKitRaw.item_init(FoundationRaw.alloc(AppKitRaw.nsmenuitem()), version_title, selector_or_empty("menuAction:"), nsstring_static(""))
+    AppKitRaw.item_set_enabled(version_item, 0u8)
+    AppKitRaw.menu_add_item(menu, version_item)
+    AppKitRaw.menu_add_item(menu, make_separator())
+
+    let sleep_item = add_menu_item(menu, target, TITLE_SLEEP, "", 1, "moon.zzz", TIP_SLEEP) ?? ObjH.zero()
+    let always_item = add_menu_item(menu, target, TITLE_ALWAYS_OFF, "", 2, "bolt.slash", TIP_ALWAYS_OFF) ?? ObjH.zero()
+    let disabled_item = add_menu_item(menu, target, TITLE_DISABLED, "", 3, "circle.slash", TIP_DISABLED) ?? ObjH.zero()
+    AppKitRaw.menu_add_item(menu, make_separator())
+
+    let launch_item = add_menu_item(menu, target, TITLE_LAUNCH, "", 4, "power", TIP_LAUNCH) ?? ObjH.zero()
+    let night_item = add_menu_item(menu, target, TITLE_NIGHT, "", 5, "moon.stars", TIP_NIGHT) ?? ObjH.zero()
+    AppKitRaw.menu_add_item(menu, make_separator())
+
+    let check_updates_item = add_menu_item(menu, target, TITLE_CHECK_UPDATES, "", 6, "arrow.triangle.2.circlepath", TIP_CHECK_UPDATES) ?? ObjH.zero()
+    let update_helper_item = add_menu_item(menu, target, TITLE_UPDATE_HELPER, "", 7, "arrow.down.circle", TIP_UPDATE_HELPER) ?? ObjH.zero()
+    set_item_hidden(update_helper_item, true)
+
+    let _report = add_menu_item(menu, target, TITLE_REPORT, "", 8, "ant", TIP_REPORT)
+    AppKitRaw.menu_add_item(menu, make_separator())
+
+    let uninstall_item = add_menu_item(menu, target, TITLE_UNINSTALL, "", 9, "trash", TIP_UNINSTALL) ?? ObjH.zero()
+    let _about = add_menu_item(menu, target, TITLE_ABOUT, "", 10, "info.circle", TIP_ABOUT)
+    let _coffee = add_menu_item(menu, target, TITLE_COFFEE, "", 11, "cup.and.saucer.fill", TIP_COFFEE)
+    AppKitRaw.menu_add_item(menu, make_separator())
+
+    let _quit = add_menu_item(menu, target, TITLE_QUIT, "q", 12, "xmark.circle", "")
+
+    let bar = AppKitRaw.system_status_bar(AppKitRaw.nsstatusbar())
+    let item = AppKitRaw.status_item_with_length(bar, -1.0)
+    AppKitRaw.status_item_set_menu(item, menu)
+
+    state.menu = menu
+    state.status_item = item
+    state.version_item = version_item
+    state.sleep_item = sleep_item
+    state.always_off_item = always_item
+    state.disabled_item = disabled_item
+    state.launch_item = launch_item
+    state.night_item = night_item
+    state.check_updates_item = check_updates_item
+    state.update_helper_item = update_helper_item
+    state.uninstall_item = uninstall_item
+    state
+}
+
+pub fn install_app_menu() needs { AppKitRaw, FoundationRaw, objc.Runtime, std.mem.Arena } {
+    let main_menu = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsmenu()))
+    let app_item = AppKitRaw.menu_add_item_title(main_menu, nsstring_static("MagSleep"), selector_or_empty("menuAction:"), nsstring_static(""))
+    let app_menu = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsmenu()))
+    let quit_item = AppKitRaw.item_init(FoundationRaw.alloc(AppKitRaw.nsmenuitem()), nsstring_static("Quit MagSleep"), selector_or_empty("terminate:"), nsstring_static("q"))
+    AppKitRaw.menu_add_item(app_menu, quit_item)
+    AppKitRaw.menu_set_submenu(main_menu, app_menu, app_item)
+    let app = AppKitRaw.shared_application(AppKitRaw.nsapplication())
+    AppKitRaw.set_main_menu(app, main_menu)
+}

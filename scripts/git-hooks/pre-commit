@@ -2,35 +2,32 @@
 # Pre-commit hook for MagSleep.
 #
 # Blocks a commit unless ALL of these pass:
-#   - SwiftLint (warnings treated as errors)
-#   - Lethen dead-code scan
-#   - swift test
-#   - release build with warnings-as-errors
-#
-# Installed with `make install-hooks` (sets core.hooksPath to
-# scripts/git-hooks), so every clone gets the same hook without copying.
+#   - blood check
+#   - blood lint
+#   - blood test
+#   - arm64 release builds of the app and helper
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+export PATH="$HOME/.blood/bin:$PATH"
 
-# Fail fast with helpful guidance instead of a bare "command not found" when
-# the tools aren't installed.
-if ! command -v swiftlint >/dev/null 2>&1 || ! command -v lethen >/dev/null 2>&1; then
-    echo "error: the pre-commit hook needs swiftlint and lethen." >&2
-    echo "Install them with: brew install swiftlint albovsky/tap/lethen" >&2
+if ! command -v blood >/dev/null 2>&1; then
+    echo "error: the pre-commit hook needs Blood 0.0.25 on PATH (see README)" >&2
     exit 1
 fi
 
-echo "==> SwiftLint"
-swiftlint lint --strict
+echo "==> blood check"
+blood check
 
-echo "==> Lethen dead-code scan"
-lethen scan --strict
+echo "==> blood lint"
+blood lint
 
-echo "==> swift test"
-swift test
+echo "==> blood test"
+blood test
 
-echo "==> release build (warnings as errors)"
-swift build -c release --arch arm64 -Xswiftc -warnings-as-errors
+echo "==> build app and helper"
+mkdir -p .build/pre-commit
+blood build magsleep.app.main --target macos-arm64 -o .build/pre-commit/MagSleep
+blood build magsleep.helper.main --target macos-arm64 -o .build/pre-commit/magsleep-helper
 
 echo "==> all checks passed"

@@ -1,0 +1,78 @@
+/// Address-stable Objective-C zeroing weak references (`Weak<T>`).
+///
+/// `libobjc` weak references (`objc_initWeak`, `objc_destroyWeak`, `objc_loadWeakRetained`,
+/// `objc_storeWeak`) register the **address** of the weak storage slot in a runtime side table.
+/// Moving the slot bitwise breaks side-table bookkeeping, so `Weak<T>` holds the address of a
+/// heap-allocated, zero-initialized 8-byte `id __weak` cell rather than storing `id` inline.
+/// Moving `Weak<T>` moves only the pointer to that pinned cell.
+namespace objc;
+
+/// Non-null address of a heap-allocated 8-byte `id __weak` storage slot.
+@derive(Copy)
+@repr(transparent)
+priv struct WeakSlot { priv raw: u64 }
+
+/// Linear, address-stable Objective-C zeroing weak reference.
+///
+/// `slot` points to a heap-allocated 8-byte `id __weak` cell (`0` is invalid / empty).
+/// Consume with [`weak_drop`] to unregister the slot from `libobjc` and free the cell.
+pub linear struct Weak<T> { priv slot: u64 }
+
+/// Low-level Darwin weak-reference runtime and heap-slot allocator bindings.
+/// `@target(os: "macos")` covers every Darwin target (`os_tag() == 1`: macOS, iOS, simulators, Catalyst).
+@target(os: "macos")
+pub extern service WeakSys {
+    priv fn alloc_slot(count: u64, size: u64) -> Option<WeakSlot> = "calloc";
+    priv fn free_slot(slot: WeakSlot) = "free";
+    priv fn init_weak(slot: WeakSlot, obj: Option<ObjPtr>) -> Option<ObjPtr> = "objc_initWeak";
+    priv fn destroy_weak(slot: WeakSlot) = "objc_destroyWeak";
+    priv fn load_weak_retained(slot: WeakSlot) -> Option<ObjPtr> = "objc_loadWeakRetained";
+}
+
+/// Creates a zeroing weak reference to `id` backed by a pinned 8-byte heap cell.
+/// Traps on allocation failure. Off Darwin, returns an inert empty `Weak<T>`.
+pub fn weak_new<T>(id: Id<T>) -> Weak<T> needs { WeakSys } {
+    if std.os.target_os() == 1u8 {
+        let cell = match WeakSys.alloc_slot(1u64, 8u64) {
+            .Some(s) => s
+            .None => {
+                objc_check(false)
+                WeakSlot { raw: 0u64 }
+            }
+        }
+        objc_check(cell.raw != 0u64)
+        let obj: Option<ObjPtr> = if id.raw == 0u64 { .None } else { .Some(ObjPtr { raw: id.raw }) }
+        let _ = WeakSys.init_weak(cell, obj)
+        Weak<T> { slot: cell.raw }
+    } else {
+        Weak<T> { slot: 0u64 }
+    }
+}
+
+/// Atomically upgrades `w` to an independent `+1` `Retained<T>` via `objc_loadWeakRetained`.
+/// Returns `None` if the target has been deallocated, `w` is empty, or off Darwin.
+pub fn weak_upgrade<T>(w: Weak<T>) -> Option<Retained<T>> needs { WeakSys } {
+    if std.os.target_os() == 1u8 {
+        if w.slot == 0u64 { return .None }
+        match WeakSys.load_weak_retained(WeakSlot { raw: w.slot }) {
+            .Some(obj) => {
+                if obj.raw == 0u64 { .None } else { .Some(Retained<T> { raw: obj.raw }) }
+            }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+}
+
+/// Consumes `w`, unregisters its weak slot via `objc_destroyWeak`, and frees the heap cell.
+pub fn weak_drop<T>(move w: Weak<T>) needs { WeakSys } {
+    let Weak { slot } = w
+    if std.os.target_os() == 1u8 {
+        if slot != 0u64 {
+            let cell = WeakSlot { raw: slot }
+            WeakSys.destroy_weak(cell)
+            WeakSys.free_slot(cell)
+        }
+    }
+}

@@ -1,0 +1,88 @@
+/// Compile-time sealed `MainThread` capability for Darwin AppKit/UIKit operations (`NSWindow`,
+/// `NSView`, `UIWindow`, `UIView`) and thread-safe `libdispatch` main-queue wakeup helpers.
+/// Operations that must execute on Darwin's main thread declare `needs { objc.MainThread }`;
+/// external packages cannot forge a spoof layer because `_main_thread_seal` returns the
+/// namespace-private `MainThreadSeal`, and `DarwinMainThread` requires `MainThreadSys`.
+namespace objc;
+
+/// Namespace-private seal token preventing external namespaces from forging `layer Spoof: objc.MainThread`.
+@derive(Copy)
+priv struct MainThreadSeal {}
+
+/// Failure returned when a runtime main-thread check runs off the Darwin main thread.
+@derive(Eq, Show, Copy)
+pub struct OffMainThread {}
+
+/// Opaque marker for Darwin's static `struct dispatch_queue_s` (`&_dispatch_main_q`).
+@derive(Copy)
+@repr(C)
+pub struct DispatchQueueRaw { priv _opaque: u8 }
+
+/// Sealed proof that execution is on the Darwin main thread (AppKit / UIKit).
+pub service MainThread {
+    priv fn _main_thread_seal() -> MainThreadSeal;
+    /// Returns `true` when executing on the main thread (`pthread_main_np() != 0` on Darwin).
+    fn is_main_thread() -> bool;
+}
+
+pub extern service MainThreadSys {
+    fn pthread_main_np() -> i32 = "pthread_main_np";
+}
+
+/// Low-level Darwin `libdispatch` main-queue bindings (`_dispatch_main_q`, `dispatch_async_f`).
+/// `shareable` so background Blood tasks can wake AppKit/UIKit on the main queue.
+/// `@target(os: "macos")` covers every Darwin target (`os_tag() == 1`: macOS, iOS, simulators, Catalyst).
+@target(os: "macos")
+pub shareable extern service MainQueueSys {
+    @c_symbol("_dispatch_main_q")
+    fn main_queue_ptr() -> std.ffi.Ptr<DispatchQueueRaw>;
+    fn async_f(queue: std.ffi.Ptr<DispatchQueueRaw>, ctx: Option<std.ffi.Ptr<u8>>, work: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) = "dispatch_async_f";
+}
+
+/// Live Darwin provider for `MainThread`. Attainable only where `MainThreadSys` is held.
+pub layer DarwinMainThread: MainThread needs { MainThreadSys } {
+    fn _main_thread_seal() -> MainThreadSeal { MainThreadSeal {} }
+    fn is_main_thread() -> bool { MainThreadSys.pthread_main_np() != 0i32 }
+}
+
+/// Test-private deterministic provider for `MainThread` (never exported in production APIs).
+priv layer TestMainThread: MainThread {
+    fn _main_thread_seal() -> MainThreadSeal { MainThreadSeal {} }
+    fn is_main_thread() -> bool { true }
+}
+
+/// Runtime belt-and-braces check that the current thread really is the main thread.
+pub fn require_main_thread() needs { MainThread } fails { OffMainThread } {
+    if !MainThread.is_main_thread() { fail OffMainThread {} }
+}
+
+/// Returns the process main dispatch queue (`&_dispatch_main_q`, equivalent to C's inline
+/// `dispatch_get_main_queue()`) on Darwin targets, or `None` off Darwin.
+pub fn dispatch_get_main_queue() -> Option<std.ffi.Ptr<DispatchQueueRaw>> needs { MainQueueSys } {
+    if std.os.target_os() == 1u8 { .Some(MainQueueSys.main_queue_ptr()) } else { .None }
+}
+
+/// Submits `work(ctx)` to `queue` asynchronously via `dispatch_async_f`.
+/// Returns `false` when `queue` or `work` is null or off Darwin. If `ctx` is `Some`, the
+/// pointee must remain valid until `work` completes on the target queue; `work` is a `@c_fn`
+/// and receives no automatic Blood `Arena` or `AutoreleasePool`.
+pub fn dispatch_async_f(queue: std.ffi.Ptr<DispatchQueueRaw>, ctx: Option<std.ffi.Ptr<u8>>, work: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) -> bool needs { MainQueueSys } {
+    if queue.is_null() || work.is_null() { return false }
+    if std.os.target_os() == 1u8 {
+        MainQueueSys.async_f(queue, ctx, work)
+        true
+    } else {
+        false
+    }
+}
+
+/// Submits `work(ctx)` to Darwin's main dispatch queue (`&_dispatch_main_q`) via `dispatch_async_f`
+/// to wake AppKit/UIKit from any thread or background task. Returns `false` if `work` is null or
+/// off Darwin. (Block-based `dispatch_async` awaits `CParam.Block` front-end wiring.)
+pub fn dispatch_async_main_f(ctx: Option<std.ffi.Ptr<u8>>, work: std.ffi.CFn<fn(Option<std.ffi.Ptr<u8>>) -> ()>) -> bool needs { MainQueueSys } {
+    if work.is_null() { return false }
+    match dispatch_get_main_queue() {
+        .Some(queue) => dispatch_async_f(queue, ctx, work)
+        .None => false
+    }
+}

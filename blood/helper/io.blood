@@ -1,0 +1,298 @@
+namespace magsleep.helper
+
+// IOKit, CoreFoundation, SystemConfiguration and libdispatch FFI used by the
+// privileged daemon. Callbacks write only a fixed 16-byte event record to the
+// wake pipe; all state mutations stay on the main poll loop.
+
+pub const POWER_CAN_SYSTEM_SLEEP: u32 = 0xe0000270
+pub const POWER_SYSTEM_WILL_SLEEP: u32 = 0xe0000280
+pub const POWER_SYSTEM_HAS_POWERED_ON: u32 = 0xe0000300
+pub const DISPLAY_DEVICE_WILL_POWER_OFF: u32 = 0xe0000210
+pub const DISPLAY_DEVICE_HAS_POWERED_ON: u32 = 0xe0000230
+
+pub const WAKE_TAG_POWER: u32 = 1
+pub const WAKE_TAG_DISPLAY: u32 = 2
+
+@derive(Copy)
+@repr(C)
+pub struct U64BoxH {
+    pub value: u64
+}
+
+priv fn wake_write_record(fd: i32, tag: u32, msg_type: u32, arg: u64) needs { magsleep.core.PosixSys } {
+    let rec: [u8; 16] = [0; 16]
+    rec[0] = (tag & 0xff).to_u8()
+    rec[1] = ((tag >> 8) & 0xff).to_u8()
+    rec[2] = ((tag >> 16) & 0xff).to_u8()
+    rec[3] = ((tag >> 24) & 0xff).to_u8()
+    rec[4] = (msg_type & 0xff).to_u8()
+    rec[5] = ((msg_type >> 8) & 0xff).to_u8()
+    rec[6] = ((msg_type >> 16) & 0xff).to_u8()
+    rec[7] = ((msg_type >> 24) & 0xff).to_u8()
+    for i in 0..8 {
+        rec[8 + i] = ((arg >> (i * 8)) & 0xff).to_u8()
+    }
+    let _ = try {
+        magsleep.core.PosixSys.write(fd, rec)?
+    } catch {
+        std.os.Errno { .. } => -1
+    }
+}
+
+@c_fn("magsleep_power_callback")
+pub fn power_callback(refcon: u64, _service: u32, message_type: u32, argument: u64) needs { magsleep.core.PosixSys } {
+    wake_write_record(refcon.to_i64().to_i32(), WAKE_TAG_POWER, message_type, argument)
+}
+
+@c_fn("magsleep_display_callback")
+pub fn display_callback(refcon: u64, _service: u32, message_type: u32, _argument: u64) needs { magsleep.core.PosixSys } {
+    wake_write_record(refcon.to_i64().to_i32(), WAKE_TAG_DISPLAY, message_type, 0)
+}
+
+pub extern service HelperSys {
+    @c_symbol("magsleep_power_callback")
+    fn power_callback_ref() -> std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>;
+    @c_symbol("magsleep_display_callback")
+    fn display_callback_ref() -> std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>;
+
+    fn IOServiceMatching(name: magsleep.core.PathC) -> u64 = "IOServiceMatching";
+    fn IOServiceNameMatching(name: magsleep.core.PathC) -> u64 = "IOServiceNameMatching";
+    fn IOServiceGetMatchingService(main_port: u32, matching: u64) -> u32 = "IOServiceGetMatchingService";
+    fn IOServiceGetMatchingServices(main_port: u32, matching: u64, mut iterator: magsleep.core.U32Box) -> i32 = "IOServiceGetMatchingServices";
+    fn IOServiceOpen(service: u32, owning_task: u32, type_: u32, mut connection: magsleep.core.U32Box) -> i32 = "IOServiceOpen";
+    fn IOServiceClose(connection: u32) -> i32 = "IOServiceClose";
+    fn IOObjectRelease(object: u32) -> i32 = "IOObjectRelease";
+    fn IOIteratorNext(iterator: u32) -> u32 = "IOIteratorNext";
+    fn IORegistryEntryCreateCFProperty(service: u32, key: u64, allocator: u64, options: u32) -> u64 = "IORegistryEntryCreateCFProperty";
+
+    fn IORegisterForSystemPower(
+        refcon: u64,
+        mut notification_port: U64BoxH,
+        callback: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>,
+        mut notifier: magsleep.core.U32Box,
+    ) -> u32 = "IORegisterForSystemPower";
+    fn IONotificationPortCreate(main_port: u32) -> u64 = "IONotificationPortCreate";
+    fn IONotificationPortSetDispatchQueue(port: u64, queue: u64) = "IONotificationPortSetDispatchQueue";
+    fn IOServiceAddInterestNotification(
+        port: u64,
+        service: u32,
+        interest_type: magsleep.core.PathC,
+        callback: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>,
+        refcon: u64,
+        mut notifier: magsleep.core.U32Box,
+    ) -> i32 = "IOServiceAddInterestNotification";
+    fn IOAllowPowerChange(root_port: u32, notification_id: i64) -> i32 = "IOAllowPowerChange";
+    fn dispatch_queue_create(label: magsleep.core.PathC, attr: u64) -> u64 = "dispatch_queue_create";
+
+    fn CFRelease(value: u64) = "CFRelease";
+    fn CFGetTypeID(value: u64) -> u64 = "CFGetTypeID";
+    fn CFNumberGetTypeID() -> u64 = "CFNumberGetTypeID";
+    fn CFBooleanGetTypeID() -> u64 = "CFBooleanGetTypeID";
+    fn CFDictionaryGetTypeID() -> u64 = "CFDictionaryGetTypeID";
+    fn CFStringCreateWithCString(allocator: u64, cstr: magsleep.core.PathC, encoding: u32) -> u64 = "CFStringCreateWithCString";
+    fn CFBooleanGetValue(value: u64) -> u8 = "CFBooleanGetValue";
+    fn CFNumberGetValue(number: u64, number_type: i32, mut value: U64BoxH) -> u8 = "CFNumberGetValue";
+    fn CFDictionaryGetValue(dict: u64, key: u64) -> u64 = "CFDictionaryGetValue";
+    fn SCDynamicStoreCopyConsoleUser(store: u64, mut uid: magsleep.core.U32Box, mut gid: magsleep.core.U32Box) -> u64 = "SCDynamicStoreCopyConsoleUser";
+}
+
+priv fn cf_kind(value: u64) -> u64 needs { HelperSys } {
+    HelperSys.CFGetTypeID(value)
+}
+
+pub fn cf_string_from_str(text: str) -> u64 needs { HelperSys } {
+    let c = magsleep.core.PathC.from_str(text) ?? return 0
+    HelperSys.CFStringCreateWithCString(0, c, 0x08000100)
+}
+
+priv fn release_cf(value: u64) needs { HelperSys } {
+    if value != 0 {
+        HelperSys.CFRelease(value)
+    }
+}
+
+priv fn registry_property(service: u32, key: str) -> u64 needs { HelperSys } {
+    let key_ref = cf_string_from_str(key)
+    if key_ref == 0 {
+        return 0
+    }
+    let value = HelperSys.IORegistryEntryCreateCFProperty(service, key_ref, 0, 0)
+    release_cf(key_ref)
+    value
+}
+
+priv fn number_u64(value: u64) -> Option<u64> needs { HelperSys } {
+    if value == 0 || cf_kind(value) != HelperSys.CFNumberGetTypeID() {
+        return .None
+    }
+    let box = U64BoxH { value: 0 }
+    let ok = HelperSys.CFNumberGetValue(value, 4, mut box)
+    if ok != 0 {
+        .Some(box.value)
+    } else {
+        .None
+    }
+}
+
+priv fn bool_value(value: u64) -> Option<bool> needs { HelperSys } {
+    if value == 0 {
+        return .None
+    }
+    let kind = cf_kind(value)
+    if kind == HelperSys.CFBooleanGetTypeID() {
+        return .Some(HelperSys.CFBooleanGetValue(value) != 0)
+    }
+    if kind == HelperSys.CFNumberGetTypeID() {
+        let box = U64BoxH { value: 0 }
+        let ok = HelperSys.CFNumberGetValue(value, 4, mut box)
+        if ok != 0 {
+            return .Some(box.value != 0)
+        }
+    }
+    .None
+}
+
+pub fn create_dispatch_queue(label: str) -> u64 needs { HelperSys } {
+    let c = magsleep.core.PathC.from_str(label) ?? return 0
+    HelperSys.dispatch_queue_create(c, 0)
+}
+
+pub fn register_system_power(wake_write_fd: i32, queue: u64) -> Option<(u32, u64, u32)> needs { HelperSys } {
+    let cb = HelperSys.power_callback_ref()
+    let port = U64BoxH { value: 0 }
+    let notifier = magsleep.core.U32Box { value: 0 }
+    let root = HelperSys.IORegisterForSystemPower(wake_write_fd.to_u64(), mut port, cb, mut notifier)
+    if root == 0 || port.value == 0 {
+        return .None
+    }
+    HelperSys.IONotificationPortSetDispatchQueue(port.value, queue)
+    .Some((root, port.value, notifier.value))
+}
+
+pub fn register_legacy_display(wake_write_fd: i32, queue: u64) -> Option<(u64, u32)> needs { HelperSys } {
+    let name = magsleep.core.PathC.from_str("IODisplayWrangler") ?? return .None
+    let matching = HelperSys.IOServiceNameMatching(name)
+    if matching == 0 {
+        return .None
+    }
+    let service = HelperSys.IOServiceGetMatchingService(0, matching)
+    if service == 0 {
+        return .None
+    }
+    let port = HelperSys.IONotificationPortCreate(0)
+    if port == 0 {
+        let _ = HelperSys.IOObjectRelease(service)
+        return .None
+    }
+    HelperSys.IONotificationPortSetDispatchQueue(port, queue)
+    let cb = HelperSys.display_callback_ref()
+    let interest = magsleep.core.PathC.from_str("IOGeneralInterest") ?? {
+        let _ = HelperSys.IOObjectRelease(service)
+        return .None
+    }
+    let notifier = magsleep.core.U32Box { value: 0 }
+    let status = HelperSys.IOServiceAddInterestNotification(port, service, interest, cb, wake_write_fd.to_u64(), mut notifier)
+    let _ = HelperSys.IOObjectRelease(service)
+    if status != 0 {
+        return .None
+    }
+    .Some((port, notifier.value))
+}
+
+pub fn read_mobile_framebuffers() -> Vec<magsleep.core.Framebuffer> needs { HelperSys } {
+    let out: Vec<magsleep.core.Framebuffer> = Vec.new()
+    let name = magsleep.core.PathC.from_str("IOMobileFramebuffer") ?? return out
+    let matching = HelperSys.IOServiceMatching(name)
+    if matching == 0 {
+        return out
+    }
+    let iterator = magsleep.core.U32Box { value: 0 }
+    let kr = HelperSys.IOServiceGetMatchingServices(0, matching, mut iterator)
+    if kr != 0 {
+        return out
+    }
+    loop {
+        let service = HelperSys.IOIteratorNext(iterator.value)
+        if service == 0 {
+            break
+        }
+        let brightness_cf = registry_property(service, "IOMFBBrightnessLevel")
+        let external_cf = registry_property(service, "external")
+        let brightness = number_u64(brightness_cf)
+        let external = bool_value(external_cf)
+        release_cf(brightness_cf)
+        release_cf(external_cf)
+        out.push(magsleep.core.Framebuffer.new(brightness, external))
+        let _ = HelperSys.IOObjectRelease(service)
+    }
+    let _ = HelperSys.IOObjectRelease(iterator.value)
+    out
+}
+
+pub fn current_clamshell_state() -> Option<bool> needs { HelperSys } {
+    let name = magsleep.core.PathC.from_str("IOPMrootDomain") ?? return .None
+    let matching = HelperSys.IOServiceNameMatching(name)
+    if matching == 0 {
+        return .None
+    }
+    let domain = HelperSys.IOServiceGetMatchingService(0, matching)
+    if domain == 0 {
+        return .None
+    }
+    let prop = registry_property(domain, "AppleClamshellState")
+    let value = bool_value(prop)
+    release_cf(prop)
+    let _ = HelperSys.IOObjectRelease(domain)
+    value
+}
+
+pub fn current_system_is_awake() -> Option<bool> needs { HelperSys } {
+    let name = magsleep.core.PathC.from_str("IOPMrootDomain") ?? return .None
+    let matching = HelperSys.IOServiceNameMatching(name)
+    if matching == 0 {
+        return .None
+    }
+    let domain = HelperSys.IOServiceGetMatchingService(0, matching)
+    if domain == 0 {
+        return .None
+    }
+    let dict = registry_property(domain, "IOPowerManagement")
+    let _ = HelperSys.IOObjectRelease(domain)
+    if dict == 0 || cf_kind(dict) != HelperSys.CFDictionaryGetTypeID() {
+        release_cf(dict)
+        return .None
+    }
+    let key_current = cf_string_from_str("CurrentPowerState")
+    let key_max = cf_string_from_str("MaxPowerState")
+    let current_cf = HelperSys.CFDictionaryGetValue(dict, key_current)
+    let max_cf = HelperSys.CFDictionaryGetValue(dict, key_max)
+    let current = number_u64(current_cf)
+    let max_state = number_u64(max_cf)
+    release_cf(key_current)
+    release_cf(key_max)
+    release_cf(dict)
+    let current_i = match current {
+        .Some(v) => v.to_i32()
+        .None => return .None
+    }
+    let max_i = match max_state {
+        .Some(v) => v.to_i32()
+        .None => return .None
+    }
+    magsleep.core.SystemPowerState.is_awake(.Some(current_i), .Some(max_i))
+}
+
+pub fn current_console_uid() -> Option<u32> needs { HelperSys } {
+    let uid = magsleep.core.U32Box { value: 0 }
+    let gid = magsleep.core.U32Box { value: 0 }
+    let cf_user = HelperSys.SCDynamicStoreCopyConsoleUser(0, mut uid, mut gid)
+    if cf_user == 0 {
+        return .None
+    }
+    release_cf(cf_user)
+    .Some(uid.value)
+}
+
+pub fn allow_power_change(root_port: u32, notification_id: u64) needs { HelperSys } {
+    let _ = HelperSys.IOAllowPowerChange(root_port, notification_id.to_i64())
+}

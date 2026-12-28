@@ -1,0 +1,54 @@
+namespace magsleep.core
+
+pub const HELPER_LABEL: str = "com.magsleep.helper"
+pub const HELPER_BINARY_PATH: str = "/Library/PrivilegedHelperTools/com.magsleep.helper"
+pub const HELPER_PLIST_PATH: str = "/Library/LaunchDaemons/com.magsleep.helper.plist"
+pub const COFFEE_URL: str = "https://ko-fi.com/realabitbol"
+pub const CONFIG_DIRECTORY: str = "/Library/Preferences/MagSleep"
+pub const CONFIG_FILE_PATH: str = "/Library/Preferences/MagSleep/config.plist"
+pub const SOCKET_PATH: str = "/var/run/magsleep.sock"
+pub const MAX_MESSAGE_BYTES: u64 = 4096
+pub const HELPER_VERSION_FILE_PATH: str = "/Library/Preferences/MagSleep/helper-version.txt"
+
+pub const CMD_MODE_SLEEP: str = "mode:sleep"
+pub const CMD_MODE_ALWAYS_OFF: str = "mode:alwaysOff"
+pub const CMD_ENABLE: str = "enable"
+pub const CMD_DISABLE: str = "disable"
+pub const CMD_NIGHT_SCHEDULE_ON: str = "nightschedule:on"
+pub const CMD_NIGHT_SCHEDULE_OFF: str = "nightschedule:off"
+
+@derive(Copy, Eq, Show)
+pub enum OperationMode {
+    Sleep
+    AlwaysOff
+}
+
+pub fn OperationMode.raw_value(mode: OperationMode) -> str {
+    match mode {
+        .Sleep => "sleep"
+        .AlwaysOff => "alwaysOff"
+    }
+}
+
+pub fn OperationMode.from_raw(raw: str) -> Option<OperationMode> {
+    match raw {
+        "sleep" => .Some(.Sleep)
+        "alwaysOff" => .Some(.AlwaysOff)
+        _ => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct DaemonConfig {
+    pub mode: OperationMode = .Sleep
+    pub enabled: bool = true
+    pub night_schedule_enabled: bool = false
+}
+
+pub fn DaemonConfig.default() -> DaemonConfig {
+    DaemonConfig {}
+}
+
+pub fn DaemonConfig.new(mode: OperationMode, enabled: bool, night_schedule_enabled: bool) -> DaemonConfig {
+    DaemonConfig { mode: mode, enabled: enabled, night_schedule_enabled: night_schedule_enabled }
+}

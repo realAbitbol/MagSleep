@@ -1,0 +1,61 @@
+namespace magsleep.core
+
+priv fn bp_args2(a: str, b: str) -> Vec<str> {
+    let v = Vec.new()
+    v.push(a.clone())
+    v.push(b.clone())
+    v
+}
+
+priv fn bp_args3(a: str, b: str, c: str) -> Vec<str> {
+    let v = Vec.new()
+    v.push(a.clone())
+    v.push(b.clone())
+    v.push(c.clone())
+    v
+}
+
+test "bounded process captures stdout, stderr and exit codes" {
+    provide { std.sys.Host, PosixSys } {
+        let r1 = run_bounded_process("/bin/echo", bp_args2("hello", "magsleep"), 5.0)
+        assert r1.termination_status == 0
+        assert (std.bytes.to_str(r1.stdout.view_of()) ?? "") == "hello magsleep\n"
+        assert !r1.timed_out
+
+        let r2 = run_bounded_process("/bin/bash", bp_args2("-c", "exit 3"), 5.0)
+        assert r2.termination_status == 3
+        assert !r2.timed_out
+
+        let r3 = run_bounded_process("/bin/bash", bp_args2("-c", "echo oops >&2"), 5.0)
+        assert r3.termination_status == 0
+        assert (std.bytes.to_str(r3.stderr.view_of()) ?? "") == "oops\n"
+
+        let r4 = run_bounded_process("/bin/bash", bp_args2("-c", "yes e | head -c 200000 >&2; echo done"), 5.0)
+        assert !r4.timed_out
+        assert r4.termination_status == 0
+        assert (std.bytes.to_str(r4.stdout.view_of()) ?? "") == "done\n"
+        assert r4.stderr.len() == 200_000
+
+        let missing = "/nonexistent/magsleep-missing-${generate_request_id()}"
+        let r5 = run_bounded_process(missing, Vec.new(), 5.0)
+        assert r5.termination_status == -1
+        assert !r5.timed_out
+        assert r5.stdout.is_empty()
+        assert r5.stderr.is_empty()
+
+    }
+}
+
+test "bounded process timeout and grandchild pipe" {
+    provide { std.sys.Host } {
+        let sleep_args = Vec.new()
+        sleep_args.push("30")
+        let r1 = run_bounded_process("/bin/sleep", sleep_args, 0.3)
+        assert r1.timed_out
+        assert r1.termination_status != 0
+
+        let r2 = run_bounded_process("/bin/bash", bp_args2("-c", "sleep 3 & echo done"), 1.0)
+        assert !r2.timed_out
+        assert (std.bytes.to_str(r2.stdout.view_of()) ?? "").contains("done")
+    }
+}

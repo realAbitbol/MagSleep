@@ -29,12 +29,12 @@ clean:
 	rm -rf .build dist
 
 test:
-	swift test
+	blood test
 
-# Lint + dead-code scan (the same checks the pre-commit hook runs).
+# Blood check + lint (the same checks the pre-commit hook runs).
 lint:
-	swiftlint lint --strict
-	lethen scan --strict
+	blood check
+	blood lint
 
 # Point git at the tracked hooks directory (no copying; every clone gets it).
 install-hooks:

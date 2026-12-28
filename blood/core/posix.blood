@@ -1,0 +1,684 @@
+namespace magsleep.core
+
+// Low-level Darwin/POSIX bindings for the app and helper. Everything crossing
+// the C ABI lives here so core/app/helper logic can stay testable and free of
+// std.sys.Host.
+
+pub const AF_UNIX: i32 = 1
+pub const SOCK_STREAM: i32 = 1
+pub const F_GETFD: i32 = 1
+pub const F_SETFD: i32 = 2
+pub const FD_CLOEXEC: i32 = 1
+pub const F_GETFL: i32 = 3
+pub const F_SETFL: i32 = 4
+pub const O_RDONLY: i32 = 0
+pub const O_WRONLY: i32 = 1
+pub const O_NONBLOCK: i32 = 4
+pub const O_CREAT: i32 = 0x200
+pub const O_TRUNC: i32 = 0x400
+pub const O_CLOEXEC: i32 = 0x0100_0000
+pub const POLLIN: i16 = 1
+pub const POLLOUT: i16 = 4
+pub const POLLERR: i16 = 8
+pub const POLLHUP: i16 = 16
+pub const POLLNVAL: i16 = 32
+pub const S_IFMT: u16 = 0xF000
+pub const S_IFSOCK: u16 = 0xC000
+pub const S_IFDIR: u16 = 0x4000
+pub const CLOCK_REALTIME: i32 = 0
+pub const CLOCK_MONOTONIC: i32 = 6
+pub const SO_NOSIGPIPE: i32 = 0x1022
+pub const SOL_SOCKET: i32 = 0xffff
+pub const F_OK: i32 = 0
+
+@derive(Copy)
+@repr(C)
+pub struct SockAddrUn {
+    pub sun_len: u8
+    pub sun_family: u8
+    pub sun_path: [u8; 104]
+}
+
+@derive(Copy)
+@repr(C)
+pub struct PollFd {
+    pub fd: i32
+    pub events: i16
+    pub revents: i16
+}
+
+@derive(Copy)
+@repr(C)
+pub struct PollBatch {
+    pub items: [PollFd; 64]
+}
+
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Timespec {
+    pub sec: i64
+    pub nsec: i64
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Stat {
+    pub dev: i32
+    pub mode: u16
+    pub nlink: u16
+    pub ino: u64
+    pub uid: u32
+    pub gid: u32
+    pub rdev: i32
+    pub atime: Timespec
+    pub mtime: Timespec
+    pub ctime: Timespec
+    pub birthtime: Timespec
+    pub size: i64
+    pub blocks: i64
+    pub blksize: i32
+    pub flags: u32
+    pub gen: u32
+    pub lspare: i32
+    pub qspare: [i64; 2]
+}
+
+@derive(Copy)
+@repr(C)
+pub struct U32Box {
+    pub value: u32
+}
+
+@derive(Copy)
+@repr(C)
+pub struct I32Box {
+    pub value: i32
+}
+
+@derive(Copy)
+@repr(C)
+pub struct U64Box {
+    pub value: u64
+}
+
+@derive(Copy)
+@repr(C)
+pub struct I32Pair {
+    pub a: i32
+    pub b: i32
+}
+
+@derive(Copy)
+@repr(C)
+pub struct TimeBox {
+    pub sec: i64
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Tm {
+    pub sec: i32
+    pub min: i32
+    pub hour: i32
+    pub mday: i32
+    pub mon: i32
+    pub year: i32
+    pub wday: i32
+    pub yday: i32
+    pub isdst: i32
+    pub gmtoff: i64
+    pub zone: u64
+}
+
+@derive(Copy)
+@repr(C)
+pub struct PathBuffer {
+    pub bytes: [u8; 4096]
+}
+
+// A NUL-terminated path buffer passed by pointer across the C ABI (C sees the
+// pointer to the first byte of `bytes`). Paths here are fixed system paths or
+// short temp test paths, far below the 1024-byte cap.
+@derive(Copy)
+@repr(C)
+pub struct PathC {
+    pub bytes: [u8; 1024]
+}
+
+pub fn PathC.from_str(path: str) -> Option<PathC> {
+    if path.len() > 1023 {
+        return .None
+    }
+    let out = PathC { bytes: [0; 1024] }
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c == 0 {
+            return .None
+        }
+        out.bytes[i] = c
+    }
+    .Some(out)
+}
+
+ shareable extern service PosixSys {
+    fn open(path: PathC, flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
+    fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read";
+    fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn close(fd: i32) -> i32 = "close";
+    fn unlink(path: PathC) -> i32 fails { std.os.Errno } = "unlink";
+    fn chmod(path: PathC, mode: u32) -> i32 fails { std.os.Errno } = "chmod";
+    fn fchmod(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "fchmod";
+    fn access(path: PathC, mode: i32) -> i32 fails { std.os.Errno } = "access";
+    fn rename(old_path: PathC, new_path: PathC) -> i32 fails { std.os.Errno } = "rename";
+    fn mkdir(path: PathC, mode: u32) -> i32 fails { std.os.Errno } = "mkdir";
+    fn fcntl(fd: i32, cmd: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl";
+    fn poll(mut fds: PollBatch, nfds: u32, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
+    fn socket(domain: i32, ty: i32, protocol: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn bind(fd: i32, addr: SockAddrUn, len: u32) -> i32 fails { std.os.Errno } = "bind";
+    fn listen(fd: i32, backlog: i32) -> i32 fails { std.os.Errno } = "listen";
+    fn accept(fd: i32, mut addr: SockAddrUn, mut len: U32Box) -> i32 fails { std.os.Errno } = "accept";
+    fn connect(fd: i32, addr: SockAddrUn, len: u32) -> i32 fails { std.os.Errno } = "connect";
+    fn getpeereid(fd: i32, mut uid: U32Box, mut gid: U32Box) -> i32 fails { std.os.Errno } = "getpeereid";
+    fn setsockopt(fd: i32, level: i32, name: i32, value: I32Box, len: u32) -> i32 fails { std.os.Errno } = "setsockopt";
+    fn stat(path: PathC, mut st: Stat) -> i32 fails { std.os.Errno } = "stat";
+    fn clock_gettime(clock_id: i32, mut ts: Timespec) -> i32 fails { std.os.Errno } = "clock_gettime";
+    fn localtime_r(timer: TimeBox, mut out: Tm) -> u64 = "localtime_r";
+    fn mktime(mut tm: Tm) -> i64 = "mktime";
+    fn arc4random_buf(mut buf: [u8]) = "arc4random_buf";
+    fn _NSGetExecutablePath(mut buf: PathBuffer, mut size: U32Box) -> i32 = "_NSGetExecutablePath";
+    fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
+    fn free(ptr: std.ffi.MutPtr<u8>) = "free";
+    fn getuid() -> u32 = "getuid";
+    fn dlsym(handle: u64, symbol: PathC) -> u64 = "dlsym";
+    fn pipe(mut fds: I32Pair) -> i32 fails { std.os.Errno } = "pipe";
+}
+
+// MARK: - Error mapping and fd helpers
+
+pub fn errno_name(e: std.os.Errno) -> str {
+    std.os.Errno.name(e)
+}
+
+priv fn errno_is(e: std.os.Errno, name: str) -> bool {
+    std.os.Errno.name(e) == name
+}
+
+pub fn close_raw(fd: i32) needs { PosixSys } {
+    if fd >= 0 {
+        let _ = PosixSys.close(fd)
+    }
+}
+
+pub fn close_fd(fd: i32) needs { PosixSys } {
+    close_raw(fd)
+}
+
+pub fn set_cloexec(fd: i32) -> bool needs { PosixSys } {
+    try {
+        PosixSys.fcntl(fd, F_SETFD, FD_CLOEXEC)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn set_nonblocking(fd: i32) -> bool needs { PosixSys } {
+    let flags = try {
+        PosixSys.fcntl(fd, F_GETFL, 0)?
+    } catch {
+        std.os.Errno { .. } => return false
+    }
+    try {
+        PosixSys.fcntl(fd, F_SETFL, flags | O_NONBLOCK)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn set_nosigpipe(fd: i32) -> bool needs { PosixSys } {
+    let box = I32Box { value: 1 }
+    try {
+        PosixSys.setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, box, 4)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+// MARK: - Unix socket wrappers
+
+@derive(Copy, Eq, Show)
+pub enum UnixSocketError {
+    PathTooLong
+    WriteFailed
+}
+
+pub fn make_sock_addr(path: str) -> Result<SockAddrUn, UnixSocketError> {
+    let bytes = std.bytes.of_str(path)
+    if bytes.len() > 103 {
+        return .Err(.PathTooLong)
+    }
+    let addr = SockAddrUn {
+        sun_len: 106,
+        sun_family: AF_UNIX.to_u8(),
+        sun_path: [0; 104],
+    }
+    for i in 0..bytes.len() {
+        addr.sun_path[i] = bytes[i]
+    }
+    .Ok(addr)
+}
+
+pub fn socket_unix() -> i32 needs { PosixSys } {
+    let fd = try {
+        PosixSys.socket(AF_UNIX, SOCK_STREAM, 0)?
+    } catch {
+        std.os.Errno { .. } => return -1
+    }
+    if fd < 0 {
+        return -1
+    }
+    let _ = set_cloexec(fd)
+    let _ = set_nosigpipe(fd)
+    fd
+}
+
+pub fn bind_unix(fd: i32, addr: SockAddrUn) -> bool needs { PosixSys } {
+    try {
+        PosixSys.bind(fd, addr, 106)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn listen_unix(fd: i32, backlog: i32) -> bool needs { PosixSys } {
+    try {
+        PosixSys.listen(fd, backlog)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn connect_unix(fd: i32, addr: SockAddrUn) -> i32 needs { PosixSys } {
+    try {
+        PosixSys.connect(fd, addr, 106)?
+    } catch {
+        e => {
+            if errno_is(e, "EINPROGRESS") {
+                1
+            } else {
+                -1
+            }
+        }
+    }
+}
+
+pub fn accept_unix(listen_fd: i32) -> i32 needs { PosixSys } {
+    let addr = SockAddrUn.zero()
+    let len = U32Box { value: 106 }
+    let cfd = try {
+        PosixSys.accept(listen_fd, mut addr, mut len)?
+    } catch {
+        std.os.Errno { .. } => return -1
+    }
+    if cfd < 0 {
+        return -1
+    }
+    let _ = set_cloexec(cfd)
+    let _ = set_nonblocking(cfd)
+    let _ = set_nosigpipe(cfd)
+    cfd
+}
+
+pub fn SockAddrUn.zero() -> SockAddrUn {
+    SockAddrUn { sun_len: 0, sun_family: 0, sun_path: [0; 104] }
+}
+
+pub fn SockAddrUn.path_text(addr: SockAddrUn) -> str {
+    let bytes = std.bytes.Bytes.new()
+    for i in 0..104 {
+        if addr.sun_path[i] == 0 {
+            break
+        }
+        bytes.push_byte(addr.sun_path[i])
+    }
+    bytes.to_str() ?? ""
+}
+
+pub fn get_peer_uid(fd: i32) -> Option<u32> needs { PosixSys } {
+    let uid = U32Box { value: 0 }
+    let gid = U32Box { value: 0 }
+    try {
+        PosixSys.getpeereid(fd, mut uid, mut gid)?
+        .Some(uid.value)
+    } catch {
+        std.os.Errno { .. } => .None
+    }
+}
+
+pub fn open_file(path: str, flags: i32, mode: u32) -> Option<i32> needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return .None
+    try {
+        .Some(PosixSys.open(c, flags, mode)?)
+    } catch {
+        std.os.Errno { .. } => .None
+    }
+}
+
+pub fn unlink_raw(path: str) -> bool needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return false
+    try {
+        PosixSys.unlink(c)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn chmod_path(path: str, mode: u32) -> bool needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return false
+    try {
+        PosixSys.chmod(c, mode)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn fchmod_raw(fd: i32, mode: u32) -> bool needs { PosixSys } {
+    try {
+        PosixSys.fchmod(fd, mode)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn rename_raw(from: str, to: str) -> bool needs { PosixSys } {
+    let c_from = PathC.from_str(from) ?? return false
+    let c_to = PathC.from_str(to) ?? return false
+    try {
+        PosixSys.rename(c_from, c_to)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn path_exists(path: str) -> bool needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return false
+    try {
+        PosixSys.access(c, F_OK)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn stat_path(path: str) -> Option<Stat> needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return .None
+    let st = Stat.zero()
+    try {
+        PosixSys.stat(c, mut st)?
+        .Some(st)
+    } catch {
+        std.os.Errno { .. } => .None
+    }
+}
+
+pub fn Stat.zero() -> Stat {
+    Stat {
+        dev: 0,
+        mode: 0,
+        nlink: 0,
+        ino: 0,
+        uid: 0,
+        gid: 0,
+        rdev: 0,
+        atime: Timespec { sec: 0, nsec: 0 },
+        mtime: Timespec { sec: 0, nsec: 0 },
+        ctime: Timespec { sec: 0, nsec: 0 },
+        birthtime: Timespec { sec: 0, nsec: 0 },
+        size: 0,
+        blocks: 0,
+        blksize: 0,
+        flags: 0,
+        gen: 0,
+        lspare: 0,
+        qspare: [0; 2],
+    }
+}
+
+pub fn mkdir_path(path: str, mode: u32) -> bool needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return false
+    try {
+        PosixSys.mkdir(c, mode)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn getuid_value() -> u32 needs { PosixSys } {
+    PosixSys.getuid()
+}
+
+// MARK: - poll and I/O steps
+
+@derive(Copy, Eq, Show)
+pub enum ReadStep {
+    Moved(u64)
+    Retry
+    Blocked
+    Eof
+    Failed
+}
+
+@derive(Copy, Eq, Show)
+pub enum WriteStep {
+    Moved(u64)
+    Retry
+    Blocked
+    Failed
+}
+
+@derive(Copy, Eq, Show)
+pub struct PollOutcome {
+    pub ready: bool
+    pub failed: bool
+    pub revents: i16
+}
+
+pub fn poll_fd(fd: i32, events: i16, timeout_ms: i32) -> PollOutcome needs { PosixSys } {
+    let batch = PollBatch { items: [PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+    batch.items[0] = PollFd { fd: fd, events: events, revents: 0 }
+    let rc = try {
+        PosixSys.poll(mut batch, 1, timeout_ms)?
+    } catch {
+        e => {
+            if errno_is(e, "EINTR") {
+                0
+            } else {
+                -1
+            }
+        }
+    }
+    if rc < 0 {
+        return PollOutcome { ready: false, failed: true, revents: 0 }
+    }
+    if rc == 0 {
+        return PollOutcome { ready: false, failed: false, revents: 0 }
+    }
+    let revents = batch.items[0].revents
+    PollOutcome { ready: true, failed: false, revents: revents }
+}
+
+pub fn poll_fds(mut batch: PollBatch, nfds: u32, timeout_ms: i32) -> i32 needs { PosixSys } {
+    try {
+        PosixSys.poll(mut batch, nfds, timeout_ms)?
+    } catch {
+        std.os.Errno { .. } => -1
+    }
+}
+
+pub fn read_step(fd: i32, mut buf: [u8]) -> ReadStep needs { PosixSys } {
+    try {
+        let n = PosixSys.read(fd, mut buf)?
+        if n == 0 {
+            .Eof
+        } else {
+            .Moved(n.to_u64())
+        }
+    } catch {
+        e => {
+            if errno_is(e, "EINTR") {
+                .Retry
+            } else if errno_is(e, "EAGAIN") || errno_is(e, "EWOULDBLOCK") {
+                .Blocked
+            } else {
+                .Failed
+            }
+        }
+    }
+}
+
+pub fn write_step(fd: i32, data: [u8]) -> WriteStep needs { PosixSys } {
+    if data.is_empty() {
+        return .Moved(0)
+    }
+    try {
+        let n = PosixSys.write(fd, data)?
+        if n > 0 {
+            .Moved(n.to_u64())
+        } else {
+            .Failed
+        }
+    } catch {
+        e => {
+            if errno_is(e, "EINTR") {
+                .Retry
+            } else if errno_is(e, "EAGAIN") || errno_is(e, "EWOULDBLOCK") {
+                .Blocked
+            } else {
+                .Failed
+            }
+        }
+    }
+}
+
+pub fn write_all(fd: i32, data: [u8], poll_timeout_ms: i32) -> bool needs { PosixSys } {
+    let total = data.len()
+    loop (sent: u64 = 0) {
+        if sent >= total {
+            break true
+        }
+        match write_step(fd, data[sent..]) {
+            .Moved(n) => continue(sent + n),
+            .Retry => continue(sent),
+            .Blocked => {
+                let polled = poll_fd(fd, POLLOUT, poll_timeout_ms)
+                if polled.failed || !polled.ready {
+                    break false
+                }
+                continue(sent)
+            }
+            .Failed => break false,
+        }
+    }
+}
+
+pub fn write_all_str(fd: i32, text: str, poll_timeout_ms: i32) -> bool needs { PosixSys } {
+    let bytes = std.bytes.of_str(text)
+    write_all(fd, bytes.view_of(), poll_timeout_ms)
+}
+
+// MARK: - file reads
+
+
+pub fn write_file_bytes(path: str, data: [u8]) -> bool needs { PosixSys } {
+    let fd = open_file(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o644) ?? return false
+    let ok = write_all(fd, data, 1000)
+    close_raw(fd)
+    ok
+}
+
+pub fn write_file_text(path: str, text: str) -> bool needs { PosixSys } {
+    let bytes = std.bytes.of_str(text)
+    write_file_bytes(path, bytes.view_of())
+}
+
+pub fn read_file_bytes(path: str) -> Option<Vec<u8>> needs { PosixSys } {
+    let fd = open_file(path, O_RDONLY | O_CLOEXEC, 0) ?? return .None
+    defer close_raw(fd)
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        match read_step(fd, mut buf) {
+            .Moved(n) => {
+                out.push_bytes(buf[0..n])
+                if out.len() > 64 * 1024 * 1024 {
+                    return .None
+                }
+            }
+            .Retry => {}
+            .Blocked => {
+                let p = poll_fd(fd, POLLIN, 1000)
+                if p.failed || !p.ready {
+                    return .None
+                }
+            }
+            .Eof => break,
+            .Failed => return .None,
+        }
+    }
+    .Some(out.into_vec())
+}
+
+pub fn read_file_text(path: str) -> Option<str> needs { PosixSys } {
+    let bytes = read_file_bytes(path) ?? return .None
+    try {
+        .Some(std.bytes.to_str(bytes.view_of())?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+pub fn executable_path() -> Option<str> needs { PosixSys } {
+    let buf = PathBuffer { bytes: [0; 4096] }
+    let size = U32Box { value: 4096 }
+    let rc = PosixSys._NSGetExecutablePath(mut buf, mut size)
+    if rc != 0 {
+        return .None
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..4096 {
+        if buf.bytes[i] == 0 {
+            break
+        }
+        out.push_byte(buf.bytes[i])
+    }
+    try {
+        .Some(out.to_str()?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+}
+
+pub fn create_pipe() -> Option<(i32, i32)> needs { PosixSys } {
+    let pair = I32Pair { a: -1, b: -1 }
+    try {
+        PosixSys.pipe(mut pair)?
+        .Some((pair.a, pair.b))
+    } catch {
+        std.os.Errno { .. } => .None
+    }
+}
+
+pub fn random_bytes_16() -> [u8; 16] needs { PosixSys } {
+    let bytes: [u8; 16] = [0; 16]
+    PosixSys.arc4random_buf(mut bytes)
+    bytes
+}

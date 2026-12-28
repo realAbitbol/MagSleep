@@ -1,0 +1,6 @@
+Package {
+    name: "magsleep.verify_key"
+    entry: "magsleep.verify_key.main"
+    caps: [.Env, .Stdio, .Fs]
+    test_caps: [.Env, .Stdio, .Fs]
+}

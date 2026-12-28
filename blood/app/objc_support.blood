@@ -1,0 +1,523 @@
+namespace magsleep.app
+
+
+// Custom Objective-C handles for state storage. These are only used for
+// selector messages; the Objective-C runtime classes themselves are
+// registered with pkg/objc's ClassBuilder.
+
+@derive(Copy)
+@repr(transparent)
+pub struct ObjH { priv raw: u64 = 0 }
+
+pub fn ObjH.zero() -> ObjH { ObjH { raw: 0 } }
+pub fn ObjH.from_raw(raw: u64) -> ObjH { ObjH { raw: raw } }
+pub fn ObjH.raw_id(o: ObjH) -> u64 { o.raw }
+pub fn ObjH.is_none(o: ObjH) -> bool { o.raw == 0 }
+pub fn ObjH.some(o: ObjH) -> bool { o.raw != 0 }
+
+pub extern service AppObjCRaw {
+    fn objc_getClass(name: std.ffi.CStr) -> Option<ObjH> = "objc_getClass";
+    fn getpid() -> i32 = "getpid";
+}
+
+priv extern service FoundationRaw {
+    @objc_class("NSObject") fn nsobject() -> ObjH
+    @objc("alloc") fn alloc(cls: ObjH) -> ObjH
+    @objc("init") fn init(obj: ObjH) -> ObjH
+
+    @objc_class("NSString") fn nsstring() -> ObjH
+    @objc("stringWithUTF8String:") fn string_with_utf8(cls: ObjH, s: std.ffi.CStr) -> ObjH
+    @objc("UTF8String") fn utf8_string(obj: ObjH) -> std.ffi.CStr
+
+    @objc_class("NSNumber") fn nsnumber() -> ObjH
+    @objc("numberWithLongLong:") fn number_ll(cls: ObjH, v: i64) -> ObjH
+    @objc("numberWithUnsignedLongLong:") fn number_ull(cls: ObjH, v: u64) -> ObjH
+    @objc("numberWithBool:") fn number_bool(cls: ObjH, v: u8) -> ObjH
+    @objc("longLongValue") fn long_long_value(obj: ObjH) -> i64
+    @objc("unsignedLongLongValue") fn unsigned_long_long_value(obj: ObjH) -> u64
+    @objc("boolValue") fn bool_value(obj: ObjH) -> u8
+
+    @objc_class("NSMutableDictionary") fn nsmutabledict() -> ObjH
+    @objc("dictionary") fn dictionary(cls: ObjH) -> ObjH
+    @objc("setObject:forKey:") fn dict_set_object(obj: ObjH, value: ObjH, key: ObjH)
+    @objc("objectForKey:") fn dict_object_for_key(obj: ObjH, key: ObjH) -> Option<ObjH>
+
+    @objc_class("NSBundle") fn nsbundle() -> ObjH
+    @objc("mainBundle") fn main_bundle(cls: ObjH) -> ObjH
+    @objc("bundlePath") fn bundle_path(obj: ObjH) -> ObjH
+    @objc("bundleIdentifier") fn bundle_identifier(obj: ObjH) -> Option<ObjH>
+    @objc("resourcePath") fn resource_path(obj: ObjH) -> Option<ObjH>
+    @objc("bundleWithPath:") fn bundle_with_path(cls: ObjH, path: ObjH) -> Option<ObjH>
+    @objc("load") fn bundle_load(obj: ObjH) -> u8
+    @objc("objectForInfoDictionaryKey:") fn info_key(obj: ObjH, key: ObjH) -> Option<ObjH>
+
+    @objc_class("NSURL") fn nsurl() -> ObjH
+    @objc("URLWithString:") fn url_with_string(cls: ObjH, s: ObjH) -> Option<ObjH>
+
+    @objc_class("NSRunningApplication") fn running_application() -> ObjH
+    @objc("runningApplicationsWithBundleIdentifier:") fn running_apps(cls: ObjH, bundle_id: ObjH) -> Option<ObjH>
+    @objc("count") fn array_count(obj: ObjH) -> u64
+    @objc("objectAtIndex:") fn array_object_at(obj: ObjH, idx: u64) -> Option<ObjH>
+    @objc("processIdentifier") fn process_identifier(obj: ObjH) -> i32
+    @objc("activateWithOptions:") fn activate_with_options(obj: ObjH, opts: u64) -> u8
+    @objc("terminate") fn terminate_application(obj: ObjH) -> u8
+
+    @objc_class("NSUserDefaults") fn nsuserdefaults() -> ObjH
+    @objc("standardUserDefaults") fn standard_defaults(cls: ObjH) -> ObjH
+    @objc("boolForKey:") fn defaults_bool(obj: ObjH, key: ObjH) -> u8
+    @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
+    @objc("removePersistentDomainForName:") fn defaults_remove_domain(obj: ObjH, domain: ObjH)
+}
+
+priv extern service AppKitRaw {
+    @objc_class("NSApplication") fn nsapplication() -> ObjH
+    @objc("sharedApplication") fn shared_application(cls: ObjH) -> ObjH
+    @objc("setActivationPolicy:") fn set_activation_policy(obj: ObjH, policy: i64) -> u8
+    @objc("setDelegate:") fn set_delegate(obj: ObjH, delegate: ObjH)
+    @objc("activateIgnoringOtherApps:") fn activate(obj: ObjH, flag: u8)
+    @objc("run") fn run(obj: ObjH)
+    @objc("terminate:") fn terminate(obj: ObjH, sender: ObjH)
+    @objc("setMainMenu:") fn set_main_menu(obj: ObjH, menu: ObjH)
+
+    @objc_class("NSMenu") fn nsmenu() -> ObjH
+    @objc("setAutoenablesItems:") fn menu_set_autoenables(obj: ObjH, value: u8)
+    @objc("addItem:") fn menu_add_item(obj: ObjH, item: ObjH)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn menu_add_item_title(obj: ObjH, title: ObjH, action: objc.ObjcSel, key: ObjH) -> ObjH
+    @objc("setSubmenu:forItem:") fn menu_set_submenu(menu: ObjH, submenu: ObjH, item: ObjH)
+
+    @objc_class("NSMenuItem") fn nsmenuitem() -> ObjH
+    @objc("initWithTitle:action:keyEquivalent:") fn item_init(obj: ObjH, title: ObjH, action: objc.ObjcSel, key: ObjH) -> ObjH
+    @objc("separatorItem") fn separator_item(cls: ObjH) -> ObjH
+    @objc("setTarget:") fn item_set_target(obj: ObjH, target: ObjH)
+    @objc("setTag:") fn item_set_tag(obj: ObjH, tag: i64)
+    @objc("tag") fn item_tag(obj: ObjH) -> i64
+    @objc("setState:") fn item_set_state(obj: ObjH, state: i64)
+    @objc("setEnabled:") fn item_set_enabled(obj: ObjH, value: u8)
+    @objc("setHidden:") fn item_set_hidden(obj: ObjH, value: u8)
+    @objc("setToolTip:") fn item_set_tooltip(obj: ObjH, tip: ObjH)
+    @objc("setImage:") fn item_set_image(obj: ObjH, image: ObjH)
+    @objc("setTitle:") fn item_set_title(obj: ObjH, title: ObjH)
+
+    @objc_class("NSImage") fn nsimage() -> ObjH
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn system_image(cls: ObjH, name: ObjH, desc: ObjH) -> Option<ObjH>
+    @objc("setTemplate:") fn image_set_template(obj: ObjH, value: u8)
+    @objc("initWithContentsOfFile:") fn image_init_file(obj: ObjH, path: ObjH) -> ObjH
+
+    @objc_class("NSStatusBar") fn nsstatusbar() -> ObjH
+    @objc("systemStatusBar") fn system_status_bar(cls: ObjH) -> ObjH
+    @objc("statusItemWithLength:") fn status_item_with_length(obj: ObjH, length: f64) -> ObjH
+    @objc("button") fn status_item_button(obj: ObjH) -> Option<ObjH>
+    @objc("setMenu:") fn status_item_set_menu(obj: ObjH, menu: ObjH)
+
+    @objc_class("NSAlert") fn nsalert() -> ObjH
+    @objc("setMessageText:") fn alert_set_message(obj: ObjH, text: ObjH)
+    @objc("setInformativeText:") fn alert_set_info(obj: ObjH, text: ObjH)
+    @objc("setAlertStyle:") fn alert_set_style(obj: ObjH, style: i64)
+    @objc("addButtonWithTitle:") fn alert_add_button(obj: ObjH, title: ObjH) -> ObjH
+    @objc("runModal") fn alert_run_modal(obj: ObjH) -> i64
+
+    @objc_class("NSWorkspace") fn nsworkspace() -> ObjH
+    @objc("sharedWorkspace") fn shared_workspace(cls: ObjH) -> ObjH
+    @objc("openURL:") fn workspace_open_url(obj: ObjH, url: ObjH) -> u8
+    @objc("iconForFile:") fn workspace_icon_for_file(obj: ObjH, path: ObjH) -> ObjH
+
+    @objc_class("NSTimer") fn nstimer() -> ObjH
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer_scheduled(cls: ObjH, interval: f64, target: ObjH, sel: objc.ObjcSel, info: ObjH, repeats: u8) -> ObjH
+    @objc("invalidate") fn timer_invalidate(obj: ObjH)
+}
+
+pub extern service CommandRaw {
+    @objc("directParameter") fn direct_parameter(obj: ObjH) -> Option<ObjH>
+    @objc("setScriptErrorNumber:") fn set_script_error_number(obj: ObjH, number: i64)
+    @objc("setScriptErrorString:") fn set_script_error_string(obj: ObjH, message: ObjH)
+}
+
+pub extern service ButtonRaw {
+    @objc("setImage:") fn button_set_image(obj: ObjH, image: ObjH)
+    @objc("setToolTip:") fn button_set_tooltip(obj: ObjH, tip: ObjH)
+    @objc("setTitle:") fn button_set_title(obj: ObjH, title: ObjH)
+    @objc("setEnabled:") fn button_set_enabled(obj: ObjH, value: u8)
+    @objc("setState:") fn button_set_state(obj: ObjH, state: i64)
+    @objc("setTarget:") fn button_set_target(obj: ObjH, target: ObjH)
+    @objc("setAction:") fn button_set_action(obj: ObjH, sel: objc.ObjcSel)
+}
+
+priv extern service ServiceManagementRaw {
+    @objc_class("SMAppService") fn smappservice() -> ObjH
+    @objc("mainAppService") fn main_app(cls: ObjH) -> Option<ObjH>
+    @objc("registerAndReturnError:") fn register_app(obj: ObjH, err: std.ffi.Ptr<u8>) -> u8
+    @objc("unregisterAndReturnError:") fn unregister_app(obj: ObjH, err: std.ffi.Ptr<u8>) -> u8
+    @objc("status") fn service_status(obj: ObjH) -> i64
+}
+
+priv extern service SparkleRaw {
+    @objc_class("SPUStandardUpdaterController") fn controller_class() -> ObjH
+    @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn controller_init(obj: ObjH, starting: u8, updater_delegate: Option<ObjH>, user_driver_delegate: Option<ObjH>) -> Option<ObjH>
+    @objc("checkForUpdates:") fn check_for_updates(obj: ObjH, sender: ObjH)
+}
+
+priv extern service DispatchRaw {
+    fn dispatch_get_global_queue(identifier: i64, flags: u64) -> std.ffi.Ptr<u8> = "dispatch_get_global_queue";
+    fn dispatch_async_f(queue: std.ffi.Ptr<u8>, ctx: std.ffi.Ptr<u8>, work: std.ffi.Ptr<u8>) = "dispatch_async_f";
+}
+
+
+priv extern service WindowRaw {
+    @objc_class("NSWindow") fn nswindow() -> ObjH
+    @objc("initWithContentRect:styleMask:backing:defer:") fn window_init(obj: ObjH, rect: objc.CgRect, style: u64, backing: u64, defer: u8) -> Option<ObjH>
+    @objc("setTitle:") fn window_set_title(obj: ObjH, title: ObjH)
+    @objc("setTitleVisibility:") fn window_set_title_visibility(obj: ObjH, visibility: i64)
+    @objc("setTitlebarAppearsTransparent:") fn window_set_titlebar_transparent(obj: ObjH, value: u8)
+    @objc("setMovableByWindowBackground:") fn window_set_movable(obj: ObjH, value: u8)
+    @objc("setReleasedWhenClosed:") fn window_set_released(obj: ObjH, value: u8)
+    @objc("setDelegate:") fn window_set_delegate(obj: ObjH, delegate: ObjH)
+    @objc("setContentView:") fn window_set_content_view(obj: ObjH, view: ObjH)
+    @objc("center") fn window_center(obj: ObjH)
+    @objc("makeKeyAndOrderFront:") fn window_show(obj: ObjH, sender: ObjH)
+    @objc("close") fn window_close(obj: ObjH)
+    @objc("isVisible") fn window_is_visible(obj: ObjH) -> u8
+}
+
+priv extern service ViewRaw {
+    @objc_class("NSView") fn nsview() -> ObjH
+    @objc("initWithFrame:") fn view_init(obj: ObjH, frame: objc.CgRect) -> ObjH
+    @objc("setFrame:") fn view_set_frame(obj: ObjH, frame: objc.CgRect)
+    @objc("addSubview:") fn view_add_subview(obj: ObjH, view: ObjH)
+}
+
+priv extern service ControlRaw {
+    @objc_class("NSButton") fn nsbutton() -> ObjH
+    @objc("initWithTitle:target:action:") fn button_init(obj: ObjH, title: ObjH, target: ObjH, action: objc.ObjcSel) -> ObjH
+    @objc_class("NSSwitch") fn nsswitch() -> ObjH
+    @objc_class("NSTextField") fn nstextfield() -> ObjH
+    @objc("labelWithString:") fn label_with_string(cls: ObjH, text: ObjH) -> ObjH
+    @objc("wrappingLabelWithString:") fn wrapping_label_with_string(cls: ObjH, text: ObjH) -> ObjH
+    @objc_class("NSImageView") fn nsimageview() -> ObjH
+    @objc_class("NSFont") fn nsfont() -> ObjH
+    @objc("systemFontOfSize:") fn system_font(cls: ObjH, size: f64) -> ObjH
+    @objc("boldSystemFontOfSize:") fn bold_system_font(cls: ObjH, size: f64) -> ObjH
+    @objc_class("NSColor") fn nscolor() -> ObjH
+    @objc("labelColor") fn color_label(cls: ObjH) -> ObjH
+    @objc("secondaryLabelColor") fn color_secondary(cls: ObjH) -> ObjH
+    @objc("tertiaryLabelColor") fn color_tertiary(cls: ObjH) -> ObjH
+    @objc("controlAccentColor") fn color_accent(cls: ObjH) -> ObjH
+    @objc("systemRedColor") fn color_red(cls: ObjH) -> ObjH
+    @objc("setState:") fn control_set_state(obj: ObjH, state: i64)
+    @objc("state") fn control_state(obj: ObjH) -> i64
+    @objc("setEnabled:") fn control_set_enabled(obj: ObjH, value: u8)
+    @objc("setHidden:") fn control_set_hidden(obj: ObjH, value: u8)
+    @objc("setTitle:") fn control_set_title(obj: ObjH, title: ObjH)
+    @objc("setStringValue:") fn control_set_string(obj: ObjH, text: ObjH)
+    @objc("setFont:") fn control_set_font(obj: ObjH, font: ObjH)
+    @objc("setTextColor:") fn control_set_text_color(obj: ObjH, color: ObjH)
+    @objc("setAlignment:") fn control_set_alignment(obj: ObjH, alignment: i64)
+    @objc("setMaximumNumberOfLines:") fn control_set_max_lines(obj: ObjH, lines: i64)
+    @objc("setPreferredMaxLayoutWidth:") fn control_set_preferred_width(obj: ObjH, width: f64)
+    @objc("setSelectable:") fn control_set_selectable(obj: ObjH, value: u8)
+    @objc("setKeyEquivalent:") fn control_set_key_equivalent(obj: ObjH, key: ObjH)
+    @objc("setBordered:") fn control_set_bordered(obj: ObjH, value: u8)
+    @objc("setButtonType:") fn control_set_button_type(obj: ObjH, kind: i64)
+    @objc("setBezelStyle:") fn control_set_bezel_style(obj: ObjH, style: i64)
+    @objc("setImage:") fn control_set_image(obj: ObjH, image: ObjH)
+    @objc("setImageScaling:") fn control_set_image_scaling(obj: ObjH, scaling: i64)
+}
+
+// MARK: - Utility wrappers
+
+pub fn objc_selector(name: str) -> Result<objc.ObjcSel, std.Malformed> needs { objc.Runtime, std.mem.Arena } {
+    let c = try { std.ffi.CStr.from_str(name)? } catch { e => return .Err(e) }
+    .Ok(objc.Runtime.sel_register(c))
+}
+
+pub fn selector_or_empty(name: str) -> objc.ObjcSel needs { objc.Runtime, std.mem.Arena } {
+    match objc_selector(name) {
+        .Ok(sel) => sel
+        .Err(_) => objc.Runtime.sel_register(std.ffi.cstr_static(""))
+    }
+}
+
+pub fn ptr_from_obj(obj: ObjH) -> Option<std.ffi.Ptr<u8>> needs { std.Unsafe } {
+    if obj.is_none() {
+        .None
+    } else {
+        .Some(std.ffi.Ptr.from_raw<u8>(obj.raw))
+    }
+}
+
+pub fn nsstring(text: str) -> Result<ObjH, std.Malformed> needs { FoundationRaw, std.mem.Arena } {
+    let c = try { std.ffi.CStr.from_str(text)? } catch { e => return .Err(e) }
+    .Ok(FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), c))
+}
+
+pub fn nsstring_or_empty(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
+    match nsstring(text) {
+        .Ok(s) => s
+        .Err(_) => FoundationRaw.nsstring()
+    }
+}
+
+pub fn nsstring_static(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
+    match nsstring(text) {
+        .Ok(s) => s
+        .Err(_) => FoundationRaw.nsstring()
+    }
+}
+
+pub fn objc_to_str(s: ObjH) -> str needs { FoundationRaw, std.mem.Arena } {
+    if s.is_none() {
+        return ""
+    }
+    let c = FoundationRaw.utf8_string(s)
+    try {
+        std.ffi.CStr.to_str(c)?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+}
+
+pub fn nsnumber_ll(v: i64) -> ObjH needs { FoundationRaw } {
+    FoundationRaw.number_ll(FoundationRaw.nsnumber(), v)
+}
+
+pub fn nsnumber_bool(v: bool) -> ObjH needs { FoundationRaw } {
+    FoundationRaw.number_bool(FoundationRaw.nsnumber(), if v { 1u8 } else { 0u8 })
+}
+
+pub fn nsnumber_ull(v: u64) -> ObjH needs { FoundationRaw } {
+    FoundationRaw.number_ull(FoundationRaw.nsnumber(), v)
+}
+
+pub fn set_item_state(item: ObjH, on: bool) needs { AppKitRaw } {
+    AppKitRaw.item_set_state(item, if on { 1 } else { 0 })
+}
+
+pub fn set_item_enabled(item: ObjH, enabled: bool) needs { AppKitRaw } {
+    AppKitRaw.item_set_enabled(item, if enabled { 1u8 } else { 0u8 })
+}
+
+pub fn set_item_hidden(item: ObjH, hidden: bool) needs { AppKitRaw } {
+    AppKitRaw.item_set_hidden(item, if hidden { 1u8 } else { 0u8 })
+}
+
+pub fn set_item_tooltip(item: ObjH, tip: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+    AppKitRaw.item_set_tooltip(item, nsstring_or_empty(tip))
+}
+
+pub fn set_item_image(item: ObjH, symbol: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+    let name = nsstring_or_empty(symbol)
+    match AppKitRaw.system_image(AppKitRaw.nsimage(), name, nsstring_or_empty("")) {
+        .Some(image) => {
+            AppKitRaw.image_set_template(image, 1u8)
+            AppKitRaw.item_set_image(item, image)
+        }
+        .None => {}
+    }
+}
+
+pub fn make_menu_item(title: str, selector: str, key: str, target: ObjH) -> Result<ObjH, std.Malformed> needs { AppKitRaw, FoundationRaw, objc.Runtime, std.mem.Arena } {
+    let sel = objc_selector(selector)?
+    let item = FoundationRaw.alloc(AppKitRaw.nsmenuitem())
+    let t = nsstring(title)?
+    let k = nsstring(key)?
+    let initialized = AppKitRaw.item_init(item, t, sel, k)
+    if target.some() {
+        AppKitRaw.item_set_target(initialized, target)
+    }
+    .Ok(initialized)
+}
+
+pub fn make_separator() -> ObjH needs { AppKitRaw } {
+    AppKitRaw.separator_item(AppKitRaw.nsmenuitem())
+}
+
+pub fn show_alert(message: str, info: str, warning: bool) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+    let alert = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsalert()))
+    AppKitRaw.alert_set_message(alert, nsstring_or_empty(message))
+    AppKitRaw.alert_set_info(alert, nsstring_or_empty(info))
+    AppKitRaw.alert_set_style(alert, if warning { 0 } else { 1 })
+    let _ = AppKitRaw.alert_add_button(alert, nsstring_static("OK"))
+    let _ = AppKitRaw.alert_run_modal(alert)
+}
+
+pub fn confirm_alert(message: str, info: str, accept: str, decline: str) -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+    let alert = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsalert()))
+    AppKitRaw.alert_set_message(alert, nsstring_or_empty(message))
+    AppKitRaw.alert_set_info(alert, nsstring_or_empty(info))
+    AppKitRaw.alert_set_style(alert, 0)
+    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(accept))
+    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(decline))
+    AppKitRaw.alert_run_modal(alert) == 1000
+}
+
+pub fn open_url(url: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+    let ns = nsstring_or_empty(url)
+    match FoundationRaw.url_with_string(FoundationRaw.nsurl(), ns) {
+        .Some(u) => {
+            let _ = AppKitRaw.workspace_open_url(AppKitRaw.shared_workspace(AppKitRaw.nsworkspace()), u)
+        }
+        .None => {}
+    }
+}
+
+pub fn main_bundle() -> ObjH needs { FoundationRaw } {
+    FoundationRaw.main_bundle(FoundationRaw.nsbundle())
+}
+
+pub fn bundle_path() -> str needs { FoundationRaw, std.mem.Arena } {
+    let p = FoundationRaw.bundle_path(main_bundle())
+    objc_to_str(p)
+}
+
+pub fn bundle_identifier_str() -> str needs { FoundationRaw, std.mem.Arena } {
+    match FoundationRaw.bundle_identifier(main_bundle()) {
+        .Some(b) => objc_to_str(b)
+        .None => ""
+    }
+}
+
+pub fn bundle_resource_path() -> str needs { FoundationRaw, std.mem.Arena } {
+    match FoundationRaw.resource_path(main_bundle()) {
+        .Some(p) => objc_to_str(p)
+        .None => ""
+    }
+}
+
+pub fn app_version() -> str needs { FoundationRaw, std.mem.Arena } {
+    let key = nsstring_static("CFBundleShortVersionString")
+    match FoundationRaw.info_key(main_bundle(), key) {
+        .Some(value) => {
+            let v = objc_to_str(value)
+            if v.len() > 0 {
+                return v
+            }
+        }
+        .None => {}
+    }
+    "0.0.0"
+}
+
+pub fn run_applescript(command: str, args: Vec<str>) -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys } {
+    let result = magsleep.core.run_bounded_process(command, args, 180.0)
+    result.termination_status == 0 && !result.timed_out
+}
+
+pub fn quote_shell(part: str) -> str {
+    "'${part.replace("'", "'\\''")}'"
+}
+
+pub fn quote_applescript(text: str) -> str {
+    text.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> bool needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+    let script_path = "${bundle_resource_path()}/$script_name"
+    if !magsleep.core.path_exists(script_path) {
+        return false
+    }
+    let shell = quote_shell(script_path)
+    for arg in extra_args {
+        shell.push(" ")
+        shell.push(quote_shell(arg))
+    }
+    let apple = "do shell script \"${quote_applescript(shell)}\" with administrator privileges"
+    let argv = Vec.new()
+    argv.push("-e")
+    argv.push(apple)
+    run_applescript("/usr/bin/osascript", argv)
+}
+
+// MARK: - Class registration helpers
+
+pub fn register_method_one_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn register_method_zero_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn register_method_imp_one_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn register_method_i64_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn register_method_ptr_zero(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn register_method_bool_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+pub fn add_ctx_ivar(mut builder: objc.ClassBuilder) -> Result<(), objc.ClassError> needs { objc.ClassRuntime } {
+    objc.add_ivar(mut builder, "_ctx", 8u64, 8u64, objc.ENC_U64)
+}
+
+pub fn set_ctx_ivar(obj: ObjH, addr: u64) needs { objc.ClassRuntime, std.Unsafe, std.mem.Arena } {
+    if obj.is_none() {
+        return
+    }
+    let ptr = std.ffi.Ptr.from_raw<u8>(obj.raw)
+    objc.with_receiver<()>(ptr, |id| {
+        let cls = objc.object_class<objc.AnyObj>(id) ?? return
+        match objc.class_ivar(cls, "_ctx") {
+            .Some(iv) => objc.ivar_set<u64, objc.AnyObj>(id, iv, addr)
+            .None => {}
+        }
+    })
+}
+
+pub fn read_ctx_addr(this: std.ffi.Ptr<u8>) -> u64 needs { objc.ClassRuntime, std.mem.Arena, std.Unsafe } {
+    objc.with_receiver<u64>(this, |id| {
+        let cls = objc.object_class<objc.AnyObj>(id) ?? return 0u64
+        match objc.class_ivar(cls, "_ctx") {
+            .Some(iv) => objc.ivar_get<u64, objc.AnyObj>(id, iv)
+            .None => 0u64
+        }
+    })
+}

@@ -1,0 +1,43 @@
+namespace magsleep.core
+
+@derive(Eq, Show)
+pub enum FrameOutcome {
+    Line(str)
+    Incomplete
+    TooLarge
+}
+
+pub fn consume(bytes: [u8]) -> FrameOutcome {
+    consume_with_max(bytes, MAX_MESSAGE_BYTES)
+}
+
+pub fn consume_with_max(bytes: [u8], max_bytes: u64) -> FrameOutcome {
+    if bytes.len() > max_bytes {
+        return .TooLarge
+    }
+    let newline = std.bytes.find_byte(bytes, 0, bytes.len(), '\n')
+    if newline == bytes.len() {
+        return .Incomplete
+    }
+    let line_slice = bytes[0..newline]
+    let line = try {
+        std.bytes.to_str(line_slice)?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+    .Line(line)
+}
+
+pub fn is_peer_allowed(peer_uid: Option<u32>, console_uid: Option<u32>) -> bool {
+    let peer = match peer_uid {
+        .Some(uid) => uid
+        .None => return false
+    }
+    if peer == 0 {
+        return true
+    }
+    match console_uid {
+        .Some(console) => peer == console
+        .None => false,
+    }
+}

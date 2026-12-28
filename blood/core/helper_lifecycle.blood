@@ -1,0 +1,65 @@
+namespace magsleep.core
+
+pub fn should_reinstall_revision(installed_revision: Option<str>, bundled_revision: str) -> bool {
+    match installed_revision {
+        .None => true
+        .Some(rev) => {
+            if rev.is_empty() {
+                true
+            } else {
+                rev != bundled_revision
+            }
+        }
+    }
+}
+
+pub fn should_reinstall_content_hash(installed_hash: Option<str>, bundled_hash: Option<str>) -> bool {
+    match (installed_hash, bundled_hash) {
+        (.Some(installed), .Some(bundled)) => installed != bundled
+        _ => false,
+    }
+}
+
+pub fn installed_is_current(
+    is_installed: bool,
+    installed_content_hash: Option<str>,
+    bundled_content_hash: Option<str>,
+    installed_revision: Option<str>,
+    bundled_revision: str,
+) -> Option<bool> {
+    if !is_installed {
+        return .None
+    }
+    match (installed_content_hash, bundled_content_hash) {
+        (.Some(installed), .Some(bundled)) => .Some(installed == bundled)
+        _ => match installed_revision {
+            .None => .Some(false)
+            .Some(rev) => {
+                if rev.is_empty() {
+                    .Some(false)
+                } else {
+                    .Some(rev == bundled_revision)
+                }
+            }
+        },
+    }
+}
+
+pub fn needs_upgrade(
+    is_installed: bool,
+    installed_content_hash: Option<str>,
+    bundled_content_hash: Option<str>,
+    installed_revision: Option<str>,
+    bundled_revision: str,
+) -> bool {
+    match installed_is_current(
+        is_installed,
+        installed_content_hash,
+        bundled_content_hash,
+        installed_revision,
+        bundled_revision,
+    ) {
+        .Some(current) => !current
+        .None => false,
+    }
+}

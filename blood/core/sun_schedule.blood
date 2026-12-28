@@ -1,0 +1,95 @@
+namespace magsleep.core
+
+@derive(Copy, Eq, Show)
+pub struct SunSchedule {
+    pub sunrise: i64
+    pub sunset: i64
+}
+
+pub fn SunSchedule.parsing(text: str) -> Option<SunSchedule> {
+    let sunrise = extract_sun_line(text, "sunrise") ?? return .None
+    let sunset = extract_sun_line(text, "sunset") ?? return .None
+    .Some(SunSchedule { sunrise: sunrise, sunset: sunset })
+}
+
+priv fn starts_at_text(text: str, at: u64, needle: str) -> bool {
+    if at + needle.len() > text.len() {
+        return false
+    }
+    for i in 0..needle.len() {
+        if text.byte(at + i) != needle.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn extract_sun_line(text: str, key: str) -> Option<i64> {
+    let line_start: u64 = 0
+    while line_start <= text.len() {
+        let line_end = if line_start == text.len() {
+            text.len()
+        } else {
+            try {
+                text.find_from("\n", line_start)?
+            } catch {
+                std.NotFound { .. } => text.len()
+            }
+        }
+        let line = text[line_start..line_end]
+        let p: u64 = 0
+        while p < line.len() && (line.byte(p) == ' ' || line.byte(p) == '\t') {
+            p += 1
+        }
+        if p < line.len() && starts_at_text(line, p, key) {
+            let after_key = p + key.len()
+            if starts_at_text(line, after_key, " = \"") {
+                let value_start = after_key + 4
+                let quote = try {
+                    line.find_from("\"", value_start)?
+                } catch {
+                    std.NotFound { .. } => return .None
+                }
+                let value = line[value_start..quote]
+                return parse_utc_datetime_epoch(value)
+            }
+        }
+        if line_end >= text.len() {
+            break
+        }
+        line_start = line_end + 1
+    }
+    .None
+}
+
+pub struct DayNight {}
+
+pub fn DayNight.is_night(
+    now_epoch: i64,
+    schedule: Option<SunSchedule>,
+    fallback_window: Option<(u32, u32)>,
+) -> bool needs { PosixSys } {
+    match schedule {
+        .Some(s) => now_epoch < s.sunrise || now_epoch >= s.sunset
+        .None => match fallback_window {
+            .Some(window) => {
+                let hour = match local_hour(now_epoch) {
+                    .Some(h) => h
+                    .None => return false
+                }
+                let start = window.0
+                let end = window.1
+                if start <= end {
+                    hour >= start && hour < end
+                } else {
+                    hour >= start || hour < end
+                }
+            }
+            .None => false,
+        },
+    }
+}
+
+pub fn DayNight.is_night_default(now_epoch: i64, schedule: Option<SunSchedule>) -> bool needs { PosixSys } {
+    DayNight.is_night(now_epoch, schedule, .Some((20, 7)))
+}

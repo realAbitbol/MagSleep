@@ -1,0 +1,300 @@
+namespace magsleep.app
+
+
+@derive(Copy)
+pub struct AppContext {
+    pub status_item: ObjH = ObjH {}
+    pub menu: ObjH = ObjH {}
+    pub target: ObjH = ObjH {}
+    pub app_delegate: ObjH = ObjH {}
+    pub timer: ObjH = ObjH {}
+    pub app_version_ns: ObjH = ObjH {}
+    pub update_controller: ObjH = ObjH {}
+    pub version_item: ObjH = ObjH {}
+    pub sleep_item: ObjH = ObjH {}
+    pub always_off_item: ObjH = ObjH {}
+    pub disabled_item: ObjH = ObjH {}
+    pub launch_item: ObjH = ObjH {}
+    pub night_item: ObjH = ObjH {}
+    pub check_updates_item: ObjH = ObjH {}
+    pub update_helper_item: ObjH = ObjH {}
+    pub uninstall_item: ObjH = ObjH {}
+    pub installed: bool = false
+    pub loaded: bool = false
+    pub enabled: bool = false
+    pub mode: magsleep.core.OperationMode = .Sleep
+    pub night_schedule: bool = false
+    pub is_installing: bool = false
+    pub waiting_for_daemon: bool = false
+    pub needs_upgrade: bool = false
+    pub upgrade_known: bool = false
+    pub helper_is_current: bool = false
+    pub launches_at_login: bool = false
+    pub can_manage_launch_at_login: bool = false
+    pub updates_available: bool = false
+    pub sparkle_loaded: bool = false
+    pub onboarding_active: bool = false
+    pub onboarding_window: ObjH = ObjH {}
+    pub onboarding_sleep_button: ObjH = ObjH {}
+    pub onboarding_always_button: ObjH = ObjH {}
+    pub onboarding_launch_switch: ObjH = ObjH {}
+    pub onboarding_install_button: ObjH = ObjH {}
+    pub onboarding_cancel_button: ObjH = ObjH {}
+    pub onboarding_status_label: ObjH = ObjH {}
+    pub onboarding_mode: magsleep.core.OperationMode = .Sleep
+    pub onboarding_launch: bool = false
+    pub onboarding_allows_close: bool = false
+    pub recovery_started_ms: u64 = 0
+    pub last_probe_ms: u64 = 0
+    pub last_config_mtime: i64 = 0
+    pub error_text: ObjH = ObjH {}
+    pub last_config_mode: magsleep.core.OperationMode = .Sleep
+    pub last_config_enabled: bool = false
+    pub last_config_night: bool = false
+    pub last_config_installed: bool = false
+}
+
+pub fn helper_files_present() -> bool needs { magsleep.core.PosixSys } {
+    magsleep.core.path_exists(magsleep.core.HELPER_PLIST_PATH) && magsleep.core.path_exists(magsleep.core.HELPER_BINARY_PATH)
+}
+
+pub fn read_installed_revision() -> Option<str> needs { magsleep.core.PosixSys } {
+    match magsleep.core.read_file_text(magsleep.core.HELPER_VERSION_FILE_PATH) {
+        .Some(text) => {
+            let trimmed = text.trim()
+            if trimmed.len() == 0 { .None } else { .Some(trimmed) }
+        }
+        .None => .None
+    }
+}
+
+pub fn bundled_helper_path() -> str needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    "${bundle_resource_path()}/magsleep-helper"
+}
+
+pub fn bundled_revision() -> str needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    let path = "${bundle_resource_path()}/helper-revision.txt"
+    match magsleep.core.read_file_text(path) {
+        .Some(text) => {
+            let trimmed = text.trim()
+            if trimmed.len() == 0 { "unknown" } else { trimmed }
+        }
+        .None => "unknown"
+    }
+}
+
+pub fn evaluate_upgrade() -> Option<bool> needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    if !helper_files_present() {
+        return .None
+    }
+    let installed_hash = magsleep.core.hex_sha256_of_file(magsleep.core.HELPER_BINARY_PATH)
+    let bundled_hash = magsleep.core.hex_sha256_of_file(bundled_helper_path())
+    let installed_rev = read_installed_revision()
+    let bundled_rev = bundled_revision()
+    magsleep.core.installed_is_current(true, installed_hash, bundled_hash, installed_rev, bundled_rev)
+}
+
+pub fn helper_file_is_current() -> Option<bool> needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    evaluate_upgrade()
+}
+
+pub fn read_config() -> magsleep.core.DaemonConfig needs { magsleep.core.PosixSys } {
+    magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
+}
+
+pub fn status_title(state: AppContext) -> str {
+    if state.is_installing {
+        return "Installing helper…"
+    }
+    if state.waiting_for_daemon {
+        return "Waiting for helper…"
+    }
+    if !state.installed {
+        return "Helper not installed"
+    }
+    if !state.loaded {
+        return "Helper not running"
+    }
+    if state.needs_upgrade {
+        return "Helper update available"
+    }
+    if !state.enabled {
+        return "Disabled"
+    }
+    match state.mode {
+        .Sleep => "Sleep Mode Active"
+        .AlwaysOff => "Always Off Active"
+    }
+}
+
+pub fn status_symbol(state: AppContext) -> str {
+    if state.is_installing || state.waiting_for_daemon {
+        return "hourglass"
+    }
+    if !state.installed || !state.loaded {
+        return "exclamationmark.triangle"
+    }
+    if state.needs_upgrade {
+        return "arrow.down.circle"
+    }
+    if !state.enabled {
+        return "circle.slash"
+    }
+    match state.mode {
+        .Sleep => "moon.zzz"
+        .AlwaysOff => "bolt.slash"
+    }
+}
+
+pub fn can_manage_launch_at_login() -> bool needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    let path = bundle_path()
+    path.starts_with("/Applications/")
+}
+
+pub fn launch_at_login_enabled() -> bool needs { ServiceManagementRaw } {
+    match ServiceManagementRaw.main_app(ServiceManagementRaw.smappservice()) {
+        .Some(service) => ServiceManagementRaw.service_status(service) == 1
+        .None => false
+    }
+}
+
+pub fn set_launch_at_login(enabled: bool) -> Result<(), bool> needs { ServiceManagementRaw } {
+    match ServiceManagementRaw.main_app(ServiceManagementRaw.smappservice()) {
+        .Some(service) => {
+            let err = std.ffi.Ptr.null<u8>()
+            let ok = if enabled {
+                ServiceManagementRaw.register_app(service, err)
+            } else {
+                ServiceManagementRaw.unregister_app(service, err)
+            }
+            if ok != 0u8 { .Ok(()) } else { .Err(false) }
+        }
+        .None => .Err(false)
+    }
+}
+
+pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, ButtonRaw, FoundationRaw, std.mem.Arena } {
+    let actionable = !state.is_installing && !state.waiting_for_daemon
+
+    // Mode checkmarks.
+    if !state.enabled {
+        set_item_state(state.sleep_item, false)
+        set_item_state(state.always_off_item, false)
+        set_item_state(state.disabled_item, true)
+    } else {
+        set_item_state(state.disabled_item, false)
+        match state.mode {
+            .Sleep => {
+                set_item_state(state.sleep_item, true)
+                set_item_state(state.always_off_item, false)
+            }
+            .AlwaysOff => {
+                set_item_state(state.sleep_item, false)
+                set_item_state(state.always_off_item, true)
+            }
+        }
+    }
+    set_item_enabled(state.sleep_item, actionable)
+    set_item_enabled(state.always_off_item, actionable)
+    set_item_enabled(state.disabled_item, actionable)
+
+    set_item_state(state.launch_item, state.launches_at_login)
+    set_item_enabled(state.launch_item, state.can_manage_launch_at_login)
+    if state.can_manage_launch_at_login {
+        set_item_tooltip(state.launch_item, TIP_LAUNCH)
+    } else {
+        set_item_tooltip(state.launch_item, TIP_LAUNCH_UNAVAILABLE)
+    }
+
+    set_item_state(state.night_item, state.night_schedule)
+    set_item_enabled(state.night_item, state.loaded && state.enabled && actionable)
+
+    set_item_hidden(state.update_helper_item, !state.needs_upgrade)
+    set_item_enabled(state.update_helper_item, state.needs_upgrade && actionable)
+
+    set_item_enabled(state.check_updates_item, state.updates_available)
+    if state.updates_available {
+        set_item_tooltip(state.check_updates_item, TIP_CHECK_UPDATES)
+    } else {
+        set_item_tooltip(state.check_updates_item, TIP_CHECK_UPDATES_UNAVAILABLE)
+    }
+
+    set_item_enabled(state.uninstall_item, actionable)
+
+    // Status item image + tooltip.
+    if state.status_item.some() {
+        match AppKitRaw.status_item_button(state.status_item) {
+            .Some(button) => {
+                let symbol = status_symbol(state)
+                let name = nsstring_or_empty(symbol)
+                match AppKitRaw.system_image(AppKitRaw.nsimage(), name, nsstring_or_empty("")) {
+                    .Some(image) => {
+                        AppKitRaw.image_set_template(image, 1u8)
+                        ButtonRaw.button_set_image(button, image)
+                    }
+                    .None => {}
+                }
+                ButtonRaw.button_set_tooltip(button, nsstring_or_empty(status_title(state)))
+            }
+            .None => {}
+        }
+    }
+    state
+}
+
+pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { magsleep.core.PosixSys, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw, std.mem.Arena } {
+    let was_installed = state.installed
+    state.installed = helper_files_present()
+    if !state.installed {
+        state.loaded = false
+        state.enabled = false
+        state.mode = .Sleep
+        state.night_schedule = false
+        state.needs_upgrade = false
+        state.upgrade_known = false
+        state.helper_is_current = false
+    } else {
+        let config = read_config()
+        state.mode = config.mode
+        state.enabled = config.enabled
+        state.night_schedule = config.night_schedule_enabled
+        state.loaded = magsleep.core.probe_default()
+        if rehash || !state.upgrade_known || was_installed != state.installed {
+            match evaluate_upgrade() {
+                .Some(current) => {
+                    state.helper_is_current = current
+                    state.needs_upgrade = !current
+                    state.upgrade_known = true
+                }
+                .None => {
+                    state.helper_is_current = false
+                    state.needs_upgrade = false
+                    state.upgrade_known = false
+                }
+            }
+        }
+    }
+    state.launches_at_login = launch_at_login_enabled()
+    apply_menu_state(mut state)
+}
+
+pub fn refresh_state_quiet(mut state: AppContext) -> AppContext needs { magsleep.core.PosixSys, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw, std.mem.Arena } {
+    let installed_now = helper_files_present()
+    let config = read_config()
+    let loaded_now = if installed_now { magsleep.core.probe_default() } else { false }
+    let changed = installed_now != state.installed
+        || loaded_now != state.loaded
+        || config.mode != state.mode
+        || config.enabled != state.enabled
+        || config.night_schedule_enabled != state.night_schedule
+    if !changed {
+        return state
+    }
+    state.installed = installed_now
+    state.loaded = loaded_now
+    state.enabled = config.enabled
+    state.mode = config.mode
+    state.night_schedule = config.night_schedule_enabled
+    state.launches_at_login = launch_at_login_enabled()
+    apply_menu_state(mut state)
+}

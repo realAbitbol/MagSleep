@@ -9,9 +9,9 @@ Or to turn it off completely.
 
 Perfect for a dark bedroom: no green/amber glow from the charger while you sleep.
 
-![Platform](https://img.shields.io/badge/macOS-14%2B-blue)
+![Platform](https://img.shields.io/badge/macOS-15%2B-blue)
 ![Arch](https://img.shields.io/badge/Apple%20Silicon-arm64-black)
-![Language](https://img.shields.io/badge/Swift-5.10-orange)
+![Language](https://img.shields.io/badge/Blood-0.0.25-orange)
 ![License](https://img.shields.io/badge/personal%20use-welcome-lightgrey)
 
 <!-- VT_BADGE -->
@@ -31,7 +31,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 - **Disabled** — hands the LED back to macOS entirely, whenever you want
 - **Night Schedule** — keeps the LED off from sunset to sunrise (optional, sun times come from macOS)
 - **Launch at Login** — starts MagSleep automatically when you log in
-- **In-app updates** — checks for new versions automatically (twice a day) and installs them with Sparkle; no more manual DMG downloads
+- **In-app updates** — Sparkle 2.10.0 loaded at runtime from the bundled framework; checks automatically twice a day and installs in place
 - **VirusTotal-scanned** — every release DMG is uploaded to VirusTotal before publishing; the badge above links to the current scan result
 - Lives quietly in the menu bar; the helper keeps working even if you quit the app
 
@@ -39,7 +39,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 
 - Apple Silicon MacBook with **MagSafe 3** (2021 or later MacBook Pro / Air)
 - A MagSafe cable with an LED
-- macOS 14 Sonoma or later
+- macOS 15 Sequoia or later
 - Admin password once (to install the privileged helper)
 
 Intel Macs are not supported.
@@ -132,7 +132,7 @@ That's it. Sleep and wake are handled automatically — the helper keeps running
 
 ## Automation
 
-MagSleep is scriptable from **AppleScript** — it goes through the same socket requests as the menu items, so no helper reinstall is involved. (Shortcuts/App Intents were removed in v1.2.6: the SwiftPM build path can't emit the AppIntents metadata the Shortcuts app requires.)
+MagSleep is scriptable from **AppleScript** — it goes through the same socket requests as the menu items, so no helper reinstall is involved.
 
 **AppleScript** (e.g. in Script Editor):
 
@@ -178,7 +178,11 @@ If MagSleep keeps your nights a little darker, you can [buy me a coffee](https:/
 
 # For developers
 
+> MagSleep is written in **Blood 0.0.25** (workspace `workspace.blood`; packages under `blood/`). There are no Swift or SwiftPM sources. The app is an AppKit menu bar app using Objective-C runtime bindings; Sparkle is runtime-loaded from `Contents/Frameworks/Sparkle.framework`; the app icon is the static `packaging/AppIcon.icns`.
+
 ## Building from source
+
+Building requires **Blood 0.0.25** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
 
 ```bash
 git clone <repo-url>
@@ -197,9 +201,9 @@ make dmg VERSION=1.3.8    # dist/MagSleep-1.3.8.dmg
 | `make dmg VERSION=x.y.z` | `dist/MagSleep-<version>.dmg` |
 | `make install VERSION=x.y.z` | Copy the built app to `/Applications` (never silently rebuilds) |
 | `make run` | Build and open |
-| `make test` | Run the XCTest unit tests |
-| `make lint` | Run SwiftLint + Lethen dead-code scan (also runs in the git pre-commit hook) |
-| `make install-hooks` | Install the git pre-commit hook (SwiftLint, Lethen, tests, warnings-as-errors build); requires `swiftlint` and `lethen` (`brew install swiftlint albovsky/tap/lethen`) |
+| `make test` | Run `blood test` (Blood core test suites) |
+| `make lint` | Run `blood check` + `blood lint` (also runs in the git pre-commit hook) |
+| `make install-hooks` | Install the git pre-commit hook (`blood check`, `blood lint`, `blood test`, arm64 builds) |
 | `make notarize` | Sign + notarize with a Developer ID cert if present (skips gracefully without one) |
 | `make release VERSION=x.y.z` | **CI-only release driver**: validate changelog, bump version refs, commit, tag `vx.y.z`, push — CI builds + publishes (no local build) |
 | `make clean` | Remove `.build` and `dist` |

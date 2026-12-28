@@ -1,0 +1,182 @@
+namespace magsleep.core
+
+priv const MO_ARM64: u32 = 0x0100_000c
+priv const MO_X86_64: u32 = 0x0100_0007
+
+priv fn mo_zeros(mut b: std.bytes.Bytes, n: u64) {
+    for _ in 0..n {
+        b.push_byte(0)
+    }
+}
+
+priv fn mo_make(
+    content_byte: u8,
+    sig_byte: u8,
+    vmsize: u64,
+    filesize: u64,
+    datasize: u32,
+    cpu_type: u32,
+    filetype: u32,
+) -> Vec<u8> {
+    let d = std.bytes.Bytes.with_capacity(160)
+    d.push_u32_le(0xfeedfacf)
+    d.push_u32_le(cpu_type)
+    d.push_u32_le(0)
+    d.push_u32_le(filetype)
+    d.push_u32_le(2)
+    d.push_u32_le(88)
+    d.push_u32_le(0)
+    d.push_u32_le(0)
+    d.push_u32_le(0x19)
+    d.push_u32_le(72)
+    d.push_str("__LINKEDIT")
+    mo_zeros(mut d, 6)
+    d.push_u64_le(0)
+    d.push_u64_le(vmsize)
+    d.push_u64_le(0)
+    d.push_u64_le(filesize)
+    d.push_u32_le(0)
+    d.push_u32_le(0)
+    d.push_u32_le(0)
+    d.push_u32_le(0)
+    d.push_u32_le(0x1d)
+    d.push_u32_le(16)
+    d.push_u32_le(136)
+    d.push_u32_le(datasize)
+    mo_zeros(mut d, 15)
+    d.push_byte(content_byte)
+    mo_zeros(mut d, 15)
+    d.push_byte(sig_byte)
+    d.into_vec()
+}
+
+priv fn mo_arm(content: u8, sig: u8, vmsize: u64, filesize: u64, datasize: u32) -> Vec<u8> {
+    mo_make(content, sig, vmsize, filesize, datasize, MO_ARM64, 0)
+}
+
+priv fn mo_fat(move slices: Vec<(u32, Vec<u8>)>, is64: bool) -> Vec<u8> {
+    let entry_width: u64 = if is64 { 32 } else { 20 }
+    let count = slices.len()
+    let header = std.bytes.Bytes.with_capacity(256)
+    let body = std.bytes.Bytes.with_capacity(512)
+    header.push_u32_be(if is64 { 0xcafebabf } else { 0xcafebabe })
+    header.push_u32_be(count.to_u32())
+    let cursor: u64 = 8 + entry_width * count
+    for item in move slices {
+        let cpu = item.0
+        let data = item.1
+        header.push_u32_be(cpu)
+        header.push_u32_be(0)
+        if is64 {
+            header.push_u64_be(cursor)
+            header.push_u64_be(data.len())
+            header.push_u32_be(0)
+            header.push_u32_be(0)
+        } else {
+            header.push_u32_be(cursor.to_u32())
+            header.push_u32_be(data.len().to_u32())
+            header.push_u32_be(0)
+        }
+        body.push_bytes(data.view_of())
+        cursor += data.len()
+    }
+    header.push_bytes(body.view_of())
+    header.into_vec()
+}
+
+priv fn mo_hash(data: [u8]) -> str {
+    hex_sha256_of_bytes(data) ?? "invalid"
+}
+
+test "macho hash ignores signature metadata and page size fields" {
+    let a = mo_arm(0x41, 0x01, 32, 32, 16)
+    let b = mo_arm(0x41, 0x99, 64, 64, 32)
+    let ha = mo_hash(a.view_of())
+    assert ha != "invalid"
+    assert ha == mo_hash(b.view_of())
+
+    let bundled = mo_arm(0x41, 0x01, 229_376, 217_408, 21_056)
+    let installed = mo_arm(0x41, 0x02, 212_992, 197_296, 944)
+    assert mo_hash(bundled.view_of()) == mo_hash(installed.view_of())
+}
+
+test "macho hash detects content change and rejects malformed or non-arm thin" {
+    let a = mo_arm(0x41, 0x01, 32, 32, 16)
+    let changed = mo_arm(0x42, 0x01, 32, 32, 16)
+    assert mo_hash(a.view_of()) != mo_hash(changed.view_of())
+    assert hex_sha256_of_bytes(std.bytes.of_str("not a mach-o at all").view_of()).is_none()
+    let intel = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 0)
+    assert hex_sha256_of_bytes(intel.view_of()).is_none()
+}
+
+test "macho fat headers are big endian and locate arm64 slices" {
+    let thin = mo_arm(0x41, 0x01, 32, 32, 16)
+    let fat32 = mo_fat([(MO_ARM64, thin.clone())], false)
+    let fat64 = mo_fat([(MO_ARM64, thin.clone())], true)
+    assert fat32[0] == 0xCA && fat32[1] == 0xFE && fat32[2] == 0xBA && fat32[3] == 0xBE
+    assert fat64[0] == 0xCA && fat64[1] == 0xFE && fat64[2] == 0xBA && fat64[3] == 0xBF
+    assert fat32[4] == 0 && fat32[5] == 0 && fat32[6] == 0 && fat32[7] == 1
+    assert mo_hash(fat32.view_of()) == mo_hash(thin.view_of())
+    assert mo_hash(fat64.view_of()) == mo_hash(thin.view_of())
+}
+
+test "macho fat finds arm64 second and rejects unsupported containers" {
+    let arm = mo_arm(0x41, 0x01, 32, 32, 16)
+    let intel = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 0)
+    let arm2 = mo_arm(0x41, 0x01, 32, 32, 16)
+    let intel2 = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 0)
+    let fat32_second = mo_fat([(MO_X86_64, intel), (MO_ARM64, arm)], false)
+    assert mo_hash(fat32_second.view_of()) == mo_hash(arm2.view_of())
+    let fat64_second = mo_fat([(MO_X86_64, intel2), (MO_ARM64, arm2.clone())], true)
+    assert mo_hash(fat64_second.view_of()) == mo_hash(arm2.view_of())
+    assert hex_sha256_of_bytes([0xCA, 0xFE, 0xBA, 0xBE]).is_none()
+    assert hex_sha256_of_bytes([0xCA, 0xFE, 0xBA, 0xBE, 0x00, 0x00]).is_none()
+    let truncated = std.bytes.Bytes.with_capacity(32)
+    truncated.push_u32_be(0xcafebabe)
+    truncated.push_u32_be(1)
+    mo_zeros(mut truncated, 10)
+    assert hex_sha256_of_bytes(truncated.view_of()).is_none()
+    let huge = std.bytes.Bytes.with_capacity(16)
+    huge.push_u32_be(0xcafebabe)
+    huge.push_u32_be(0xFFFF_FFFF)
+    assert hex_sha256_of_bytes(huge.view_of()).is_none()
+    let intel_only = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 0)
+    let fat_intel = mo_fat([(MO_X86_64, intel_only)], false)
+    assert hex_sha256_of_bytes(fat_intel.view_of()).is_none()
+    let thin = mo_arm(0x41, 0x01, 32, 32, 16)
+    let out_of_bounds = mo_fat([(MO_ARM64, thin)], false)
+    out_of_bounds[20] = 0xFF
+    out_of_bounds[21] = 0xFF
+    out_of_bounds[22] = 0
+    out_of_bounds[23] = 0
+    assert hex_sha256_of_bytes(out_of_bounds.view_of()).is_none()
+}
+
+test "lipo produced universal binary matches thin arm64 hash" {
+    provide { PosixSys, std.sys.Host } {
+        assert path_exists("/usr/bin/lipo")
+        let arm = mo_make(0x41, 0x01, 32, 32, 16, MO_ARM64, 2)
+        let intel = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 2)
+        let tag = generate_request_id()
+        let arm_path = "/tmp/mgs-lipo-$tag-arm"
+        let intel_path = "/tmp/mgs-lipo-$tag-intel"
+        let fat_path = "/tmp/mgs-lipo-$tag-universal"
+        assert write_file_bytes(arm_path, arm.view_of())
+        assert write_file_bytes(intel_path, intel.view_of())
+        let args = Vec.new()
+        args.push("-create")
+        args.push(arm_path.clone())
+        args.push(intel_path.clone())
+        args.push("-output")
+        args.push(fat_path.clone())
+        let run = run_bounded_process("/usr/bin/lipo", args, 10.0)
+        assert run.termination_status == 0
+        let fat_data = read_file_bytes(fat_path) ?? Vec.new()
+        assert fat_data.len() > 4
+        assert fat_data[0] == 0xCA && fat_data[1] == 0xFE && fat_data[2] == 0xBA && fat_data[3] == 0xBE
+        assert mo_hash(fat_data.view_of()) == mo_hash(arm.view_of())
+        let _ = unlink_raw(arm_path)
+        let _ = unlink_raw(intel_path)
+        let _ = unlink_raw(fat_path)
+    }
+}

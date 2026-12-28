@@ -1,0 +1,424 @@
+namespace magsleep.app
+
+
+@derive(Copy)
+pub enum PendingAction {
+    None
+    Menu(i64)
+}
+
+pub extern service AppCallbacks {
+    @c_symbol("ms_app_finished")
+    fn app_finished() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_app_should_terminate")
+    fn app_should_terminate() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>;
+    @c_symbol("ms_menu_action")
+    fn menu_action() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_timer_fired")
+    fn timer_fired() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_set_mode_impl")
+    fn set_mode_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
+    @c_symbol("ms_turn_off_impl")
+    fn turn_off_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
+    @c_symbol("ms_turn_on_impl")
+    fn turn_on_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
+    @c_symbol("ms_get_status_impl")
+    fn get_status_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
+    @c_symbol("ms_get_details_impl")
+    fn get_details_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
+    @c_symbol("ms_onboarding_install")
+    fn onboarding_install() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_onboarding_cancel")
+    fn onboarding_cancel() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_onboarding_mode")
+    fn onboarding_mode() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_window_should_close")
+    fn window_should_close() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>;
+}
+
+fn write_state(addr: u64, state: AppContext) needs { std.Unsafe } {
+    if addr != 0 {
+        std.ffi.MutPtr.from_raw<AppContext>(addr).write(state)
+    }
+}
+
+fn read_state(addr: u64) -> AppContext needs { std.Unsafe } {
+    if addr == 0 {
+        return AppContext {}
+    }
+    std.ffi.MutPtr.from_raw<AppContext>(addr).read()
+}
+
+fn read_callback_state(this: std.ffi.Ptr<u8>) -> (u64, AppContext) needs { std.Unsafe, std.mem.Arena, objc.ClassRuntime } {
+    let addr = read_ctx_addr(this)
+    (addr, read_state(addr))
+}
+
+@c_fn("ms_app_finished")
+pub fn app_finished(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _notification: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        std.sys.Host,
+        magsleep.core.PosixSys,
+        magsleep.core.SmcSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        ButtonRaw,
+        FoundationRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        AppObjCRaw,
+        CommandRaw,
+        WindowRaw,
+        ViewRaw,
+        ControlRaw,
+        objc.Runtime,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let updated = startup_checks(mut state)
+        write_state(addr, updated)
+    }
+}
+
+@c_fn("ms_app_should_terminate")
+pub fn app_should_terminate(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> i64 {
+    1
+}
+
+@c_fn("ms_menu_action")
+pub fn menu_action(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        std.sys.Host,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        ButtonRaw,
+        FoundationRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        AppObjCRaw,
+        CommandRaw,
+        WindowRaw,
+        ViewRaw,
+        ControlRaw,
+        objc.Runtime,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let sender_h = ObjH.from_raw(sender.raw())
+        let tag = AppKitRaw.item_tag(sender_h)
+        let updated = handle_menu_action(mut state, tag)
+        write_state(addr, updated)
+    }
+}
+
+@c_fn("ms_timer_fired")
+pub fn timer_fired(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _timer: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        std.sys.Host,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        ButtonRaw,
+        FoundationRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        AppObjCRaw,
+        CommandRaw,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let updated = timer_tick(mut state)
+        write_state(addr, updated)
+    }
+}
+
+@c_fn("ms_onboarding_install")
+pub fn onboarding_install_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        std.sys.Host,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        WindowRaw,
+        ViewRaw,
+        ControlRaw,
+        ButtonRaw,
+        FoundationRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        AppObjCRaw,
+        CommandRaw,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let updated = onboarding_install_action(mut state)
+        write_state(addr, updated)
+    }
+}
+
+@c_fn("ms_onboarding_cancel")
+pub fn onboarding_cancel_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        objc.ClassRuntime,
+        AppKitRaw,
+    } {
+        onboarding_cancel_action()
+    }
+}
+
+@c_fn("ms_onboarding_mode")
+pub fn onboarding_mode_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std.ffi.Ptr<u8>) {
+    provide {
+        std.Unsafe,
+        std.mem.Arena,
+        std.sys.Host,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        WindowRaw,
+        ViewRaw,
+        ControlRaw,
+        ButtonRaw,
+        FoundationRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        AppObjCRaw,
+        CommandRaw,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let sender_h = ObjH.from_raw(sender.raw())
+        let tag = AppKitRaw.item_tag(sender_h)
+        let updated = onboarding_mode_action(mut state, tag)
+        write_state(addr, updated)
+    }
+}
+
+@c_fn("ms_window_should_close")
+pub fn window_should_close_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> u8 {
+    provide { std.Unsafe, std.mem.Arena, objc.ClassRuntime } {
+        let (_, state) = read_callback_state(this)
+        onboarding_should_close(state)
+    }
+}
+
+fn register_one_class(
+    super_name: str,
+    class_name: str,
+    with_ivar: bool,
+    method_name: str,
+    types: str,
+    kind: i64,
+) -> bool needs { objc.Runtime, objc.ClassRuntime, std.mem.Arena, std.Unsafe, AppCallbacks } {
+    let super_c = try { std.ffi.CStr.from_str(super_name)? } catch { std.Malformed { .. } => return false }
+    let superclass = match objc.Runtime.get_class(super_c) {
+        .Some(c) => c
+        .None => return false
+    }
+    let builder = match objc.allocate_class(superclass, class_name) {
+        .Ok(b) => b
+        .Err(_) => return false
+    }
+    if with_ivar {
+        let _ = add_ctx_ivar(mut builder)
+    }
+    let result: Result<(), objc.ClassError> = if kind == 1 {
+        register_method_imp_one_arg(mut builder, method_name, AppCallbacks.app_finished(), types)
+    } else if kind == 2 {
+        register_method_i64_arg(mut builder, method_name, AppCallbacks.app_should_terminate(), types)
+    } else if kind == 3 {
+        register_method_imp_one_arg(mut builder, method_name, AppCallbacks.menu_action(), types)
+    } else if kind == 4 {
+        register_method_imp_one_arg(mut builder, method_name, AppCallbacks.timer_fired(), types)
+    } else if kind == 5 {
+        register_method_ptr_zero(mut builder, method_name, AppCallbacks.set_mode_impl(), types)
+    } else if kind == 6 {
+        register_method_ptr_zero(mut builder, method_name, AppCallbacks.turn_off_impl(), types)
+    } else if kind == 7 {
+        register_method_ptr_zero(mut builder, method_name, AppCallbacks.turn_on_impl(), types)
+    } else if kind == 8 {
+        register_method_ptr_zero(mut builder, method_name, AppCallbacks.get_status_impl(), types)
+    } else if kind == 9 {
+        register_method_ptr_zero(mut builder, method_name, AppCallbacks.get_details_impl(), types)
+    } else {
+        .Ok(())
+    }
+    match result {
+        .Ok(_) => {}
+        .Err(_) => {
+            objc.dispose_class(move builder)
+            return false
+        }
+    }
+    let _ = objc.register_class(move builder)
+    true
+}
+
+fn register_delegate_class() -> bool needs { objc.Runtime, objc.ClassRuntime, std.mem.Arena, std.Unsafe, AppCallbacks } {
+    let superclass = match objc.Runtime.get_class(std.ffi.cstr_static("NSObject")) {
+        .Some(c) => c
+        .None => return false
+    }
+    let builder = match objc.allocate_class(superclass, "MagSleepAppDelegate") {
+        .Ok(b) => b
+        .Err(_) => return false
+    }
+    let _ = add_ctx_ivar(mut builder)
+    let r1 = register_method_imp_one_arg(mut builder, "applicationDidFinishLaunching:", AppCallbacks.app_finished(), "v@:@")
+    let r2 = register_method_i64_arg(mut builder, "applicationShouldTerminate:", AppCallbacks.app_should_terminate(), "q@:@")
+    let ok = match (r1, r2) {
+        (.Ok(_), .Ok(_)) => true
+        _ => false
+    }
+    if !ok {
+        objc.dispose_class(move builder)
+        return false
+    }
+    let _ = objc.register_class(move builder)
+    true
+}
+
+fn register_target_class() -> bool needs { objc.Runtime, objc.ClassRuntime, std.mem.Arena, std.Unsafe, AppCallbacks } {
+    let superclass = match objc.Runtime.get_class(std.ffi.cstr_static("NSObject")) {
+        .Some(c) => c
+        .None => return false
+    }
+    let builder = match objc.allocate_class(superclass, "MagSleepTarget") {
+        .Ok(b) => b
+        .Err(_) => return false
+    }
+    let _ = add_ctx_ivar(mut builder)
+    let r1 = register_method_imp_one_arg(mut builder, "menuAction:", AppCallbacks.menu_action(), "v@:@")
+    let r2 = register_method_imp_one_arg(mut builder, "timerFired:", AppCallbacks.timer_fired(), "v@:@")
+    let r3 = register_method_imp_one_arg(mut builder, "onboardingInstallAction:", AppCallbacks.onboarding_install(), "v@:@")
+    let r4 = register_method_imp_one_arg(mut builder, "onboardingCancelAction:", AppCallbacks.onboarding_cancel(), "v@:@")
+    let r5 = register_method_imp_one_arg(mut builder, "onboardingModeAction:", AppCallbacks.onboarding_mode(), "v@:@")
+    let r6 = register_method_bool_arg(mut builder, "windowShouldClose:", AppCallbacks.window_should_close(), "B@:@")
+    let ok = match (r1, r2, r3, r4, r5, r6) {
+        (.Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_)) => true
+        _ => false
+    }
+    if !ok {
+        objc.dispose_class(move builder)
+        return false
+    }
+    let _ = objc.register_class(move builder)
+    true
+}
+
+fn register_app_classes() -> bool needs { objc.Runtime, objc.ClassRuntime, std.mem.Arena, std.Unsafe, AppCallbacks } {
+    let ok1 = register_delegate_class()
+    let ok3 = register_target_class()
+    let ok4 = true
+    let ok5 = register_one_class("NSScriptCommand", "SetLEDModeCommand", false, "performDefaultImplementation", "@@:", 5)
+    let ok6 = register_one_class("NSScriptCommand", "TurnLEDOffCommand", false, "performDefaultImplementation", "@@:", 6)
+    let ok7 = register_one_class("NSScriptCommand", "TurnLEDOnCommand", false, "performDefaultImplementation", "@@:", 7)
+    let ok8 = register_one_class("NSScriptCommand", "GetLEDStatusCommand", false, "performDefaultImplementation", "@@:", 8)
+    let ok9 = register_one_class("NSScriptCommand", "GetLEDStatusDetailsCommand", false, "performDefaultImplementation", "@@:", 9)
+    ok1 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9
+}
+
+fn single_instance_is_secondary() -> bool needs { FoundationRaw, AppObjCRaw, std.mem.Arena } {
+    let bid = bundle_identifier_str()
+    match FoundationRaw.running_apps(FoundationRaw.running_application(), nsstring_or_empty(bid)) {
+        .Some(apps) => {
+            let count = FoundationRaw.array_count(apps)
+            let me = AppObjCRaw.getpid()
+            for i in 0..count {
+                match FoundationRaw.array_object_at(apps, i) {
+                    .Some(app) => {
+                        if FoundationRaw.process_identifier(app) != me {
+                            let _ = FoundationRaw.activate_with_options(app, 0u64)
+                            return true
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            false
+        }
+        .None => false
+    }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.mem.Arena,
+        std.Unsafe,
+        magsleep.core.PosixSys,
+        magsleep.core.SmcSys,
+        objc.Runtime,
+        objc.ClassRuntime,
+        objc.ArcRuntime,
+        objc.TryRuntime,
+        objc.DarwinArc,
+        AppObjCRaw,
+        FoundationRaw,
+        AppKitRaw,
+        ButtonRaw,
+        ServiceManagementRaw,
+        SparkleRaw,
+        CommandRaw,
+        AppCallbacks,
+    } {
+        std.sys.Process.ignore_sigpipe()
+        if single_instance_is_secondary() {
+            return 0
+        }
+        if !register_app_classes() {
+            return 1
+        }
+        let app = AppKitRaw.shared_application(AppKitRaw.nsapplication())
+        let _ = AppKitRaw.set_activation_policy(app, 1)
+
+        let delegate_cls = AppObjCRaw.objc_getClass(std.ffi.cstr_static("MagSleepAppDelegate"))
+        let target_cls = AppObjCRaw.objc_getClass(std.ffi.cstr_static("MagSleepTarget"))
+        let delegate_handle = match delegate_cls { .Some(c) => c, .None => return 1 }
+        let target_handle = match target_cls { .Some(c) => c, .None => return 1 }
+        let delegate = FoundationRaw.init(FoundationRaw.alloc(delegate_handle))
+        let target = FoundationRaw.init(FoundationRaw.alloc(target_handle))
+
+        let raw_ctx = magsleep.core.PosixSys.malloc(std.mem.size_of<AppContext>())
+        let ctx_ptr = std.ffi.MutPtr.from_raw<AppContext>(raw_ctx.raw())
+        let ctx_addr = raw_ctx.raw()
+
+        let version_obj = nsstring_or_empty(app_version())
+        let state = AppContext {
+            target: target,
+            app_delegate: delegate,
+            app_version_ns: version_obj,
+            can_manage_launch_at_login: can_manage_launch_at_login(),
+            launches_at_login: launch_at_login_enabled(),
+            installed: helper_files_present(),
+        }
+        state = build_status_ui(mut state)
+        state = setup_sparkle(mut state)
+        state = refresh_state(mut state, true)
+        set_ctx_ivar(delegate, ctx_addr)
+        set_ctx_ivar(target, ctx_addr)
+
+        install_app_menu()
+        AppKitRaw.set_delegate(app, delegate)
+
+        let timer = AppKitRaw.timer_scheduled(
+            AppKitRaw.nstimer(),
+            1.0,
+            target,
+            selector_or_empty("timerFired:"),
+            nsstring_static(""),
+            1u8,
+        )
+        state.timer = timer
+        ctx_ptr.write(state)
+        AppKitRaw.activate(app, 1u8)
+        AppKitRaw.run(app)
+    }
+    0
+}

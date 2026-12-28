@@ -1,0 +1,275 @@
+namespace magsleep.core
+
+@derive(Eq, Show)
+pub struct IncomingRequest {
+    pub fd: i32
+    pub line: str
+    pub peer_uid: Option<u32>
+}
+
+pub const DEFAULT_CLIENT_IDLE_TIMEOUT_MS: u64 = 10_000
+pub const MAX_CLIENTS: u64 = 32
+
+pub struct ServerClient {
+    pub fd: i32
+    pub buffer: std.bytes.Bytes
+    pub connected_at_ms: u64
+}
+
+pub struct SocketServer {
+    pub path: str
+    pub idle_timeout_ms: u64
+    pub listen_fd: i32
+    pub clients: Vec<ServerClient>
+    // Optional synchronous responder: tests pass one; the daemon passes None
+    // and answers each IncomingRequest itself from the main loop.
+    pub responder: Option<fn(str, Option<u32>) -> str>
+}
+
+pub fn SocketServer.new(
+    move path: str,
+    idle_timeout_ms: u64,
+    responder: Option<fn(str, Option<u32>) -> str>,
+) -> SocketServer {
+    SocketServer {
+        path: path,
+        idle_timeout_ms: idle_timeout_ms,
+        listen_fd: -1,
+        clients: Vec.new(),
+        responder: responder,
+    }
+}
+
+pub fn SocketServer.new_default(move path: str) -> SocketServer {
+    SocketServer.new(move path, DEFAULT_CLIENT_IDLE_TIMEOUT_MS, .None)
+}
+
+pub fn SocketServer.start(mut s: SocketServer) -> bool needs { PosixSys } {
+    if s.listen_fd >= 0 {
+        return true
+    }
+    let fd = socket_unix()
+    if fd < 0 {
+        return false
+    }
+    let addr = match make_sock_addr(s.path) {
+        .Ok(a) => a
+        .Err(_) => {
+            close_raw(fd)
+            return false
+        }
+    }
+    let _ = unlink_raw(s.path)
+    if !bind_unix(fd, addr) {
+        close_raw(fd)
+        return false
+    }
+    let _ = chmod_path(s.path, 0o666)
+    if !listen_unix(fd, 8) {
+        close_raw(fd)
+        return false
+    }
+    let _ = set_nonblocking(fd)
+    s.listen_fd = fd
+    true
+}
+
+priv fn remove_client_at(mut s: SocketServer, idx: u64) -> Option<ServerClient> {
+    try {
+        .Some(s.clients.remove(idx)?)
+    } catch {
+        std.NotFound { .. } => .None
+    }
+}
+
+pub fn SocketServer.close_client(mut s: SocketServer, fd: i32) needs { PosixSys } {
+    let found: Option<u64> = {
+        let idx: Option<u64> = .None
+        for i in 0..s.clients.len() {
+            if s.clients[i].fd == fd {
+                idx = .Some(i)
+                break
+            }
+        }
+        idx
+    }
+    match found {
+        .Some(i) => {
+            let client = remove_client_at(mut s, i)
+            match client {
+                .Some(c) => close_raw(c.fd)
+                .None => close_raw(fd),
+            }
+        }
+        .None => close_raw(fd),
+    }
+}
+
+pub fn SocketServer.stop(mut s: SocketServer) needs { PosixSys } {
+    if s.listen_fd >= 0 {
+        close_raw(s.listen_fd)
+        s.listen_fd = -1
+    }
+    for c in s.clients {
+        close_raw(c.fd)
+    }
+    s.clients.clear()
+    let _ = unlink_raw(s.path)
+}
+
+pub fn SocketServer.ensure_socket_file(mut s: SocketServer) needs { PosixSys } {
+    if s.listen_fd < 0 {
+        return
+    }
+    let needs_rebind = match stat_path(s.path) {
+        .Some(st) => (st.mode & S_IFMT) != S_IFSOCK
+        .None => true,
+    }
+    if needs_rebind {
+        s.stop()
+        let _ = s.start()
+    }
+}
+
+pub fn SocketServer.accept_pending(mut s: SocketServer, now_ms: u64) needs { PosixSys } {
+    if s.listen_fd < 0 {
+        return
+    }
+    loop {
+        let cfd = accept_unix(s.listen_fd)
+        if cfd < 0 {
+            break
+        }
+        if s.clients.len() >= MAX_CLIENTS {
+            close_raw(cfd)
+            continue
+        }
+        s.clients.push(ServerClient {
+            fd: cfd,
+            buffer: std.bytes.Bytes.with_capacity(1024),
+            connected_at_ms: now_ms,
+        })
+    }
+}
+
+priv fn client_index(s: SocketServer, fd: i32) -> Option<u64> {
+    for i in 0..s.clients.len() {
+        if s.clients[i].fd == fd {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn SocketServer.on_readable(mut s: SocketServer, fd: i32, now_ms: u64) -> Option<IncomingRequest> needs { PosixSys } {
+    let idx = client_index(s, fd) ?? return .None
+    let client = remove_client_at(mut s, idx) ?? return .None
+    let client_fd = client.fd
+    let connected_at = client.connected_at_ms
+    let buffer = client.buffer
+
+    let read_buf: [u8; 2048] = [0; 2048]
+    match read_step(client_fd, mut read_buf) {
+        .Moved(n) => {
+            buffer.push_bytes(read_buf[0..n])
+            match consume_with_max(buffer.view_of(), MAX_MESSAGE_BYTES) {
+                .TooLarge => {
+                    close_raw(client_fd)
+                    .None
+                }
+                .Incomplete => {
+                    s.clients.push(ServerClient {
+                        fd: client_fd,
+                        buffer: buffer,
+                        connected_at_ms: connected_at,
+                    })
+                    .None
+                }
+                .Line(line) => {
+                    let peer_uid = get_peer_uid(client_fd)
+                    match s.responder {
+                        .Some(respond) => {
+                            let response = respond(line, peer_uid)
+                            let _ = write_all_str(client_fd, response, 500)
+                            close_raw(client_fd)
+                            .None
+                        }
+                        .None => .Some(IncomingRequest {
+                            fd: client_fd,
+                            line: line,
+                            peer_uid: peer_uid,
+                        }),
+                    }
+                }
+            }
+        }
+        .Eof => {
+            close_raw(client_fd)
+            .None
+        }
+        .Retry | .Blocked => {
+            s.clients.push(ServerClient {
+                fd: client_fd,
+                buffer: buffer,
+                connected_at_ms: connected_at,
+            })
+            .None
+        }
+        .Failed => {
+            close_raw(client_fd)
+            .None
+        }
+    }
+}
+
+pub fn SocketServer.respond_and_close(mut s: SocketServer, fd: i32, response: str) needs { PosixSys } {
+    let _ = write_all_str(fd, response, 500)
+    // If the client is still tracked (caller obtained a line externally), close
+    // it via close_client; for the normal on_readable(responder=None) path the
+    // entry was removed when the request was handed out, so close directly.
+    let idx = client_index(s, fd)
+    match idx {
+        .Some(i) => {
+            let c = remove_client_at(mut s, i)
+            match c {
+                .Some(client) => close_raw(client.fd)
+                .None => close_raw(fd),
+            }
+        }
+        .None => close_raw(fd),
+    }
+}
+
+pub fn SocketServer.sweep_idle(mut s: SocketServer, now_ms: u64) needs { PosixSys } {
+    let expired: Vec<i32> = Vec.new()
+    for i in 0..s.clients.len() {
+        let fd = s.clients[i].fd
+        let connected = s.clients[i].connected_at_ms
+        if now_ms > connected && now_ms - connected > s.idle_timeout_ms {
+            expired.push(fd)
+        }
+    }
+    for fd in expired {
+        s.close_client(fd)
+    }
+}
+
+pub fn SocketServer.poll_fds(s: SocketServer, mut batch: PollBatch) -> u32 needs { PosixSys } {
+    let count: u32 = 0
+    if s.listen_fd >= 0 && count < 64 {
+        batch.items[count.to_u64()] = PollFd { fd: s.listen_fd, events: POLLIN, revents: 0 }
+        count += 1
+    }
+    for i in 0..s.clients.len() {
+        if count >= 64 {
+            break
+        }
+        batch.items[count.to_u64()] = PollFd { fd: s.clients[i].fd, events: POLLIN, revents: 0 }
+        count += 1
+    }
+    count
+}
+
+pub fn SocketServer.client_count(s: SocketServer) -> u64 {
+    s.clients.len()
+}

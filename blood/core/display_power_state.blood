@@ -1,0 +1,67 @@
+namespace magsleep.core
+
+@derive(Copy, Eq, Show)
+pub struct Framebuffer {
+    pub brightness: Option<u64> = .None
+    pub external: Option<bool> = .None
+}
+
+pub fn Framebuffer.new(brightness: Option<u64>, external: Option<bool>) -> Framebuffer {
+    Framebuffer { brightness: brightness, external: external }
+}
+
+pub fn has_internal_framebuffer(framebuffers: [Framebuffer]) -> bool {
+    for fb in framebuffers {
+        match fb.brightness {
+            .Some(_) => match fb.external {
+                .Some(true) => {}
+                _ => return true,
+            }
+            .None => {}
+        }
+    }
+    false
+}
+
+pub fn is_display_asleep(
+    framebuffers: [Framebuffer],
+    clamshell_state: Option<bool>,
+) -> Option<bool> {
+    let has_internal = false
+    let any_lit = false
+    let any_external = false
+    for fb in framebuffers {
+        let is_external = match fb.external {
+            .Some(true) => true
+            _ => false,
+        }
+        if is_external {
+            any_external = true
+        }
+        match fb.brightness {
+            .Some(brightness) => {
+                if !is_external {
+                    has_internal = true
+                    if brightness > 0 {
+                        any_lit = true
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    if !has_internal {
+        return .None
+    }
+    if any_lit {
+        return .Some(false)
+    }
+    let clamshell = match clamshell_state {
+        .Some(true) => true
+        _ => false,
+    }
+    if clamshell && any_external {
+        return .None
+    }
+    .Some(true)
+}

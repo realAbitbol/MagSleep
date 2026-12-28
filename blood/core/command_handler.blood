@@ -1,0 +1,46 @@
+namespace magsleep.core
+
+@derive(Eq, Show)
+pub struct SocketCommandOutcome {
+    pub response: SocketResponse
+    pub new_config: Option<DaemonConfig>
+}
+
+pub fn handle_command(
+    request: SocketRequest,
+    is_authorized: bool,
+    current_config: DaemonConfig,
+) -> SocketCommandOutcome {
+    if !is_authorized {
+        return SocketCommandOutcome {
+            response: SocketResponse {
+                id: request.id.clone(),
+                ok: false,
+                config: .None,
+                error: .Some("unauthorized"),
+            },
+            new_config: .None,
+        }
+    }
+    let (updated, applied) = apply_command(current_config, request.cmd)
+    if !applied {
+        return SocketCommandOutcome {
+            response: SocketResponse {
+                id: request.id.clone(),
+                ok: false,
+                config: .None,
+                error: .Some("unknown command"),
+            },
+            new_config: .None,
+        }
+    }
+    SocketCommandOutcome {
+        response: SocketResponse {
+            id: request.id.clone(),
+            ok: true,
+            config: .Some(updated),
+            error: .None,
+        },
+        new_config: .Some(updated),
+    }
+}

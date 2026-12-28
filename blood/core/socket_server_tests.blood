@@ -1,0 +1,344 @@
+namespace magsleep.core
+
+priv fn sst_respond_ping(line: str, _uid: Option<u32>) -> str {
+    if line == "ping" {
+        "pong\n"
+    } else {
+        "unexpected\n"
+    }
+}
+
+priv fn sst_respond_echo(line: str, _uid: Option<u32>) -> str {
+    "got:$line\n"
+}
+
+priv fn sst_respond_uid(_line: str, uid: Option<u32>) -> str {
+    match uid {
+        .Some(value) => "uid:$value\n"
+        .None => "uid:none\n",
+    }
+}
+
+priv fn sst_connect(path: str) -> i32 needs { PosixSys } {
+    let fd = socket_unix()
+    if fd < 0 {
+        return -1
+    }
+    let addr = match make_sock_addr(path) {
+        .Ok(a) => a
+        .Err(_) => {
+            close_raw(fd)
+            return -1
+        }
+    }
+    let rc = try {
+        PosixSys.connect(fd, addr, 106)?
+    } catch {
+        e => {
+            if errno_name(e) == "EINPROGRESS" {
+                1
+            } else {
+                -1
+            }
+        }
+    }
+    if rc == 1 {
+        let polled = poll_fd(fd, POLLOUT, 1000)
+        if polled.failed || !polled.ready {
+            close_raw(fd)
+            return -1
+        }
+    } else if rc != 0 {
+        close_raw(fd)
+        return -1
+    }
+    fd
+}
+
+priv fn sst_read_line(fd: i32, timeout_ms: i64) -> Option<str> needs { PosixSys } {
+    let data = std.bytes.Bytes.with_capacity(256)
+    let buffer: [u8; 1024] = [0; 1024]
+    let deadline = now_monotonic_ms().to_i64() + timeout_ms
+    while now_monotonic_ms().to_i64() < deadline {
+        let polled = poll_fd(fd, POLLIN, 50)
+        if polled.failed {
+            return .None
+        }
+        if !polled.ready {
+            continue
+        }
+        match read_step(fd, mut buffer) {
+            .Moved(n) => {
+                data.push_bytes(buffer[0..n])
+                let nl = std.bytes.find_byte(data.view_of(), 0, data.len(), '\n')
+                if nl < data.len() {
+                    data.truncate(nl)
+                    return .Some(try { data.to_str()? } catch { std.Malformed { .. } => "" })
+                }
+            }
+            .Eof => return .None
+            .Failed => return .None
+            .Retry | .Blocked => {}
+        }
+    }
+    .None
+}
+
+priv fn sst_is_closed(fd: i32, timeout_ms: i64) -> bool needs { PosixSys } {
+    let buffer: [u8; 64] = [0; 64]
+    let deadline = now_monotonic_ms().to_i64() + timeout_ms
+    while now_monotonic_ms().to_i64() < deadline {
+        let polled = poll_fd(fd, POLLIN, 50)
+        if polled.failed {
+            return true
+        }
+        if !polled.ready {
+            continue
+        }
+        match read_step(fd, mut buffer) {
+            .Eof => return true
+            .Failed => return true
+            .Moved(_) => {}
+            .Retry | .Blocked => {}
+        }
+    }
+    false
+}
+
+priv fn sst_has_client(s: SocketServer, fd: i32) -> bool {
+    for c in s.clients {
+        if c.fd == fd {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sst_accept(mut server: SocketServer) needs { PosixSys } {
+    server.accept_pending(now_monotonic_ms())
+}
+
+priv fn sst_serverside_fd(server: SocketServer) -> i32 {
+    if server.clients.len() == 0 {
+        return -1
+    }
+    server.clients[0].fd
+}
+
+priv fn sst_process_one(mut server: SocketServer, fd: i32, timeout_ms: i64) needs { PosixSys } {
+    let deadline = now_monotonic_ms().to_i64() + timeout_ms
+    while now_monotonic_ms().to_i64() < deadline {
+        let polled = poll_fd(fd, POLLIN, 20)
+        if polled.failed {
+            return
+        }
+        if !polled.ready {
+            if !sst_has_client(server, fd) {
+                return
+            }
+            continue
+        }
+        let _ = server.on_readable(fd, now_monotonic_ms())
+        if !sst_has_client(server, fd) {
+            return
+        }
+    }
+}
+
+test "socket server serves one request per connection" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_ping))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+
+        let first = sst_connect(path)
+        assert first >= 0
+        sst_accept(mut server)
+        let first_srv = sst_serverside_fd(server)
+        assert first_srv >= 0
+        assert write_all_str(first, "ping\n", 500)
+        sst_process_one(mut server, first_srv, 1000)
+        assert sst_read_line(first, 1000) == .Some("pong")
+        close_raw(first)
+
+        let second = sst_connect(path)
+        assert second >= 0
+        sst_accept(mut server)
+        let second_srv = sst_serverside_fd(server)
+        assert second_srv >= 0
+        assert write_all_str(second, "other\n", 500)
+        sst_process_one(mut server, second_srv, 1000)
+        assert sst_read_line(second, 1000) == .Some("unexpected")
+        assert sst_is_closed(second, 500)
+        close_raw(second)
+    }
+}
+
+test "socket server reassembles split writes and reports peer uid" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_echo))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let fd = sst_connect(path)
+        assert fd >= 0
+        sst_accept(mut server)
+        let srv_fd = sst_serverside_fd(server)
+        assert srv_fd >= 0
+        assert write_all_str(fd, "he", 500)
+        let now = now_monotonic_ms()
+        let polled = poll_fd(srv_fd, POLLIN, 500)
+        assert polled.ready
+        let _ = server.on_readable(srv_fd, now)
+        assert sst_has_client(server, srv_fd)
+        assert write_all_str(fd, "llo\n", 500)
+        sst_process_one(mut server, srv_fd, 1000)
+        assert sst_read_line(fd, 1000) == .Some("got:hello")
+        close_raw(fd)
+
+        let path2 = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server2 = SocketServer.new(path2.clone(), 10_000, .Some(sst_respond_uid))
+        assert server2.start()
+        defer {
+            server2.stop()
+        }
+        let fd2 = sst_connect(path2)
+        assert fd2 >= 0
+        sst_accept(mut server2)
+        let srv_fd2 = sst_serverside_fd(server2)
+        assert srv_fd2 >= 0
+        assert write_all_str(fd2, "ping\n", 500)
+        sst_process_one(mut server2, srv_fd2, 1000)
+        let line = sst_read_line(fd2, 1000) ?? ""
+        assert line == "uid:${getuid_value()}"
+        close_raw(fd2)
+    }
+}
+
+test "socket server oversized request closes without response" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_ping))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let fd = sst_connect(path)
+        assert fd >= 0
+        sst_accept(mut server)
+        let srv_fd = sst_serverside_fd(server)
+        assert srv_fd >= 0
+        let oversized = std.bytes.Bytes.with_capacity(MAX_MESSAGE_BYTES + 64)
+        for _ in 0..(MAX_MESSAGE_BYTES + 64) {
+            oversized.push_byte('A')
+        }
+        let _ = write_all(fd, oversized.view_of(), 500)
+        sst_process_one(mut server, srv_fd, 1000)
+        assert sst_read_line(fd, 1000).is_none()
+        assert sst_is_closed(fd, 1000)
+        close_raw(fd)
+    }
+}
+
+test "socket server idle sweep closes clients" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 150, .Some(sst_respond_ping))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let fd = sst_connect(path)
+        assert fd >= 0
+        sst_accept(mut server)
+        server.sweep_idle(now_monotonic_ms() + 1000)
+        assert sst_is_closed(fd, 1000)
+        close_raw(fd)
+    }
+}
+
+test "socket server stop and start, and socket file rebind" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_echo))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let first = sst_connect(path)
+        assert first >= 0
+        sst_accept(mut server)
+        let first_srv = sst_serverside_fd(server)
+        assert first_srv >= 0
+        assert write_all_str(first, "one\n", 500)
+        sst_process_one(mut server, first_srv, 1000)
+        assert sst_read_line(first, 1000) == .Some("got:one")
+        close_raw(first)
+        server.stop()
+        assert server.start()
+
+        let second = sst_connect(path)
+        assert second >= 0
+        sst_accept(mut server)
+        let second_srv = sst_serverside_fd(server)
+        assert second_srv >= 0
+        assert write_all_str(second, "two\n", 500)
+        sst_process_one(mut server, second_srv, 1000)
+        assert sst_read_line(second, 1000) == .Some("got:two")
+        close_raw(second)
+
+        assert unlink_raw(path)
+        server.ensure_socket_file()
+        let third = sst_connect(path)
+        assert third >= 0
+        sst_accept(mut server)
+        let third_srv = sst_serverside_fd(server)
+        assert third_srv >= 0
+        assert write_all_str(third, "after\n", 500)
+        sst_process_one(mut server, third_srv, 1000)
+        assert sst_read_line(third, 1000) == .Some("got:after")
+        close_raw(third)
+    }
+}
+
+test "socket server rejects connections beyond the 32-client cap" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_ping))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let fds = Vec.with_capacity(33)
+        for _ in 0..33 {
+            let fd = sst_connect(path)
+            assert fd >= 0
+            fds.push(fd)
+            sst_accept(mut server)
+        }
+        assert server.clients.len() == 32
+        let srv_fds = Vec.with_capacity(32)
+        for c in server.clients {
+            srv_fds.push(c.fd)
+        }
+        let pongs: u64 = 0
+        for i in 0..32 {
+            let fd = fds[i]
+            assert write_all_str(fd, "ping\n", 500)
+            sst_process_one(mut server, srv_fds[i], 1000)
+            if sst_read_line(fd, 1000) == .Some("pong") {
+                pongs += 1
+            }
+        }
+        assert pongs == 32
+        assert sst_is_closed(fds[32], 1000)
+        for fd in fds {
+            close_raw(fd)
+        }
+    }
+}

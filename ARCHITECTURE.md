@@ -2,7 +2,7 @@
 
 ## Pattern Overview
 
-**Overall:** Two-process daemon architecture — an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket using newline-delimited JSON, with a pure shared core library both sides link.
+Two-process daemon architecture written in Blood 0.0.25: an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket with newline-delimited JSON, sharing `magsleep.core`.
 
 **Key Characteristics:**
 - **Unprivileged app + privileged daemon split.** The app never touches the SMC or privileged paths directly. Privileged operations (install/uninstall) run bundled shell scripts via AppleScript `do shell script … with administrator privileges`; everything else is a socket request to the daemon.
@@ -41,7 +41,7 @@
 - Contains: `Info.plist` template (version/build substituted at build time), LaunchDaemon plist, AppleScript sdef, `build-app.sh`/`build-dmg.sh`, `install-helper.sh`/`uninstall-helper.sh` (bundled at build time and invoked at runtime), release/signing/scanning scripts.
 - Depends on: `swift build`, `codesign`, `launchctl`, `osascript`.
 
-## Data Flow
+## Data Flows
 
 **Mode / enable / disable / night-schedule request (app → daemon):**
 1. Menu item, Shortcut, or AppleScript invokes `HelperManager.apply(_:)` or `setNightSchedule(_:)` — `Sources/MagSleep/HelperManager.swift`
@@ -60,14 +60,15 @@
 **Display sleep (daemon):**
 - IODisplayWrangler interest notifications (`kIOMessageDeviceWillPowerOff`/`kIOMessageDeviceHasPoweredOn`) update `isDisplayAsleep` → `applyMode()`. This is the mechanism that works from a bare system daemon (NSWorkspace/CGDisplay callbacks require a GUI session).
 
-**Power-source re-assert (daemon):**
-- `IOPSNotificationCreateRunLoopSource` fires on plug/unplug/charging-state changes → `onPowerSourceChange()` → `applyMode()` (covers `alwaysOff` winning over the charging indicator). Skipped while disabled.
+**AppleScript:** sdef cocoa classes resolved to registered `NSScriptCommand` subclasses; `get led status`/details perform live config/socket/hash reads; mode commands send socket requests; failures set error number -1700 and message.
 
 **Re-assert watchdog (daemon):**
 - A 3s timer re-applies the active mode and also retries a failed socket bind + checks the socket file exists (self-healing `/var/run` cleanup). The dedup rule keeps this near-zero SMC traffic.
 
-**Night schedule (daemon):**
-- A 30-min timer runs `corebrightnessdiag sunschedule` (probed at `/usr/libexec/` then `/usr/bin/`) through `BoundedProcess` (10s timeout), parses it with `SunSchedule`, and feeds `DayNight.isNight` — `Sources/MagSleepCore/SunSchedule.swift`. Unavailable/unparsable schedule falls back to a local 20:00–07:00 window; the 3s re-assert timer converges the LED across night boundaries.
+- Ad-hoc signing; bundle signature + helper cdhash pin validated by installer; missing/malformed pin refuses build/install.
+- Fail-closed peer authorization: uid 0 allowed, nil console allowed only for root, otherwise peer uid == console uid.
+- Config writes atomic (temp + rename) 0644; daemon heals corrupt/missing config with default.
+- Sparkle framework integrity pinned via `scripts/fetch-sparkle.sh` SHA-256; EdDSA key checked by Blood verifier before signing appcast.
 
 **Helper install (app → admin script):**
 1. Onboarding window or upgrade prompt calls `HelperManager.install`/`enable` — `Sources/MagSleep/OnboardingWindowController.swift`
@@ -75,105 +76,27 @@
 3. `install-helper.sh` verifies the app bundle signature and the bundled helper's cdhash against `helper-cdhash.txt` before touching anything, serializes installs with `lockf`, bootouts the old job, installs binary + plist, strips quarantine xattrs, re-signs ad-hoc at the final path, bootstraps with retries, and writes `helper-version.txt` only on success — `scripts/install-helper.sh`
 4. `confirmConnection` polls the socket for up to 15s (1s interval) so the UI hourglass lasts until the daemon actually answers.
 
-**Helper uninstall (app → admin script):**
-- `HelperManager.uninstall` runs `uninstall-helper.sh`, which bootouts the job, runs `magsleep-helper --reset` (restores LED to macOS control), removes binary/plist/config/socket/`/tmp/magsleep`, then unregisters the login item — `scripts/uninstall-helper.sh`.
+- `blood test blood/core`: 41 tests covering config, protocol, SMC layout, framing, auth, command handler, live socket server (one request, split write, oversized, idle sweep, restart/rebind, 32-client cap), client acks/errors/timeouts/oversized, bounded process, Mach-O thin/fat hash + lipo fixture, helper lifecycle, sun schedule/day-night, daemon LED/display state.
+- `blood check blood/core blood/helper blood/app blood/tools/verify-key` (and root workspace) clean.
+- `scripts/build-app.sh` reproducible payload verification (CI two clean builds), cdhash pin, `bash -n`, YAML parse, `plutil -lint`, `scripts/doctor.sh`.
+- Manual privileged/UI smoke remains manual by design.
 
-**Helper update detection (app):**
 - `build-app.sh` embeds the helper revision (last commit touching `Sources/MagSleepHelper`, `Sources/MagSleepCore`, `packaging/com.magsleep.helper.plist`, `scripts/install-helper.sh`) as `helper-revision.txt` and the signed binary's cdhash as `helper-cdhash.txt`. On launch the app compares **content hashes** of the installed vs bundled helper binary first (`MachOContentHash`, signing-independent) and falls back to the recorded revision when binaries can't be read — `Sources/MagSleep/HelperManager.swift`, `Sources/MagSleepCore/HelperVersioning.swift`, `Sources/MagSleepCore/MachOContentHash.swift`. A mismatch triggers an update prompt.
-
-## Key Abstractions
-
-**`DaemonConfig`:**
-- Purpose: The persisted configuration — `mode` (`OperationMode`: `.sleep`/`.alwaysOff`), `enabled`, `nightScheduleEnabled`.
-- Location: `Sources/MagSleepCore/Constants.swift`
-- Pattern: Codable plist. `mode`/`enabled` are required (decode failure → caller falls back to `.default`); `nightScheduleEnabled` decodes via `decodeIfPresent` defaulting to false so older configs keep decoding. `DaemonConfig.load` falls back to `.default` on any error.
-
-**`RequestCommand`:**
-- Purpose: The single source of the wire vocabulary (`mode:sleep`, `mode:alwaysOff`, `enable`, `disable`, `nightschedule:on`, `nightschedule:off`).
-- Location: `Sources/MagSleepCore/DaemonState.swift`
-- Pattern: String constants. `DaemonConfig.apply` switches on them, `LEDMode.socketCommand` produces them — both sides reference the same constants so they can't drift.
-
-**`LEDMode`:**
 - Purpose: The user-facing three-state concept (Sleep / Always Off / Disabled) shared by the menu, Shortcuts, and AppleScript.
-- Location: `Sources/MagSleepCore/LEDMode.swift`
-- Pattern: Raw-value enum mapping to `socketCommand` and `operationMode` (`.disabled` is the `enabled = false` flag, not a mode value). `LEDStatusDescription` keeps the human-readable status string identical across surfaces.
-
-**`LEDTarget`:**
-- Purpose: The pure LED-color decision — Disabled always wins (`.system`), night schedule beats mode, `.sleep` off when system OR display asleep, `.alwaysOff` always off.
-- Location: `Sources/MagSleepCore/DaemonState.swift`
-- Pattern: Static pure function over `DaemonConfig` + sleep flags; unit-testable without hardware.
-
-**`SocketCommandHandler` / `SocketCommandOutcome`:**
-- Purpose: The authorization boundary and command→response decision, extracted from the daemon so it is unit-testable.
-- Location: `Sources/MagSleepCore/SocketCommandHandler.swift`
-- Pattern: Pure dispatch returning the response plus the new config to persist/apply; the daemon performs the side effects from the outcome.
-
-**`SocketRequest` / `SocketResponse`:**
-- Purpose: The wire types — one connection per request, one newline-terminated JSON line each.
-- Location: `Sources/MagSleepCore/SocketProtocol.swift`
-- Pattern: Codable structs with `parseLine`/`encodeLine`. `encodeLine` falls back to a valid error response (never an unparseable `"{}"` that would hang the client until timeout).
-
-**`SMC` / `SMC.Connection` / `MagSafeLED`:**
-- Purpose: Minimal AppleSMC client. `MagSafeLED` is the ACLC key API (`0`=macOS, `1`=off, `3`=green, `4`=amber).
-- Location: `Sources/MagSleepCore/SMC.swift`
-- Pattern: Struct layout mirrors the kernel's 80-byte `SMCParamStruct` (pinned by tests). `Connection` opens the service once, caches key info, and reuses the connection for recurring re-asserts. Not thread-safe — the daemon only touches it from the main run loop.
-
-**`UnixSocket`:**
-- Purpose: Shared fd-level socket helpers (sockaddr construction, blocking `writeAll` with poll timeouts).
-- Location: `Sources/MagSleepCore/UnixSocket.swift`
-- Pattern: Static helpers so the client and server can't drift in the fd-level details.
-
-**`SocketServer` / `SocketFraming` / `PeerAuthorization`:**
 - Purpose: The daemon's unix-domain socket server, split so its rules are testable: `SocketFraming` decides "what did those bytes mean?" (line vs incomplete vs too large), `PeerAuthorization` decides who may connect (pure, fail-closed), and `SocketServer` owns the fd plumbing (accept, 32-client cap, 10s idle sweep, self-healing rebind).
-- Location: `Sources/MagSleepCore/SocketServer.swift` (+ `SocketFraming.swift`, `PeerAuthorization.swift`)
-- Pattern: One serial queue per server (the daemon passes `.main`), so the connection table needs no locking. Lives in the shared core so `MagSleepCoreTests` can drive a real server over a temp-path socket.
-
-**`BoundedProcess`:**
-- Purpose: Runs a subprocess with a bounded wait AND bounded output drain, so a hung or chatty child can never leak a thread or deadlock a pipe.
-- Location: `Sources/MagSleepCore/BoundedProcess.swift`
 - Pattern: SIGTERM → SIGKILL escalation; poll-bounded pipe drains that re-check the deadline (a grandchild inheriting a write end can't block past the deadline).
-
 **`HelperVersioning` / `MachOContentHash`:**
-- Purpose: Decide whether the installed helper matches the bundled one.
 - Location: `Sources/MagSleepCore/HelperVersioning.swift`, `Sources/MagSleepCore/MachOContentHash.swift`
 - Pattern: Content-hash comparison is primary (signing-independent — hashes everything up to the code signature with the signature-tracking load-command fields zeroed, so re-signed identical binaries hash equal); revision comparison is the fallback when hashes are unavailable.
-
-**`SunSchedule` / `DayNight`:**
-- Purpose: Parse `corebrightnessdiag sunschedule` output and decide night (between sunset and sunrise, or the 20:00–07:00 fallback window).
-- Location: `Sources/MagSleepCore/SunSchedule.swift`
-- Pattern: Best-effort parsing anchored to line starts; callers degrade gracefully when parsing fails.
-
-## Entry Points
-
-**MagSleep app:**
-- Location: `Sources/MagSleep/MagSleepApp.swift` (`@main MagSleepMain`)
-- Triggers: `open` / Launch at Login / user launch
-- Responsibilities: `NSApplication` setup (accessory, minimal main menu so Cmd+Q works), arm64 + `MagSafeLED.isSupported()` checks, single-instance guard (activates the existing instance instead), constructs `HelperManager` + `StatusItemController`. Quitting never touches helper state — the daemon keeps running in the active mode.
-
-**magsleep-helper:**
-- Location: `Sources/MagSleepHelper/MagSleepHelperMain.swift` (`@main MagSleepHelperMain`)
 - Triggers: launchd `RunAtLoad`/`KeepAlive`; also invoked with `--reset` by `uninstall-helper.sh`
 - Responsibilities: `--reset` restores the LED to macOS control and exits 0; otherwise `PowerDaemon().run()` — config load (healing missing/corrupt config), sleep-state seeding from the `sleepimage` mtime + dynamic store, signal handlers (restore `.system`, exit 1 so KeepAlive revives), power/display/power-source notifications, socket server, sun-schedule timer, 3s re-assert timer.
-
 **AppleScript/Shortcuts bridge:**
-- Location: `Sources/MagSleep/AppleScriptCommands.swift` (instantiated by AppKit from `packaging/MagSleep.sdef`)
 - Triggers: `set led mode <sleep|alwaysOff|disabled>`, `turn LED off`, `turn LED on`, `get led status`
 - Responsibilities: Convert sdef commands to `LEDMode.socketCommand` and send synchronously (off-main send + semaphore wait to avoid a main-thread deadlock); `get led status` reuses a shared `HelperManager` and reads config from disk without a blocking socket probe.
-
-## Error Handling
-
-**Strategy:** Fail closed and degrade gracefully.
-
-- **Authorization:** The daemon rejects any request whose `getpeereid` uid is neither root nor the current console user; an undeterminable console user rejects rather than authorizing an arbitrary local process on the 0666 socket.
 - **Config:** Missing/corrupt config falls back to `DaemonConfig.default`; the daemon rewrites defaults to disk so a corrupt file is healed. `nightScheduleEnabled` defaults to false for pre-1.3 configs.
 - **Socket server:** Oversized requests (> 4096 bytes) close the connection; at most 32 concurrent clients; idle clients are swept after 10s; a missing socket file is rebound from the re-assert timer. Both processes ignore SIGPIPE so a peer disconnect surfaces as a failed request instead of killing the process.
-- **SMC:** Writes are retried on the next tick; a failed write drops the persistent connection so the next apply reopens it; failure logs are throttled to one per distinct message. `SMCParamStruct` size is validated (must be 80 bytes) before any call.
 - **Subprocesses:** Bounded — 180s for privileged scripts (a left-open admin prompt must not block a worker forever), 10s for sun-schedule fetches, with SIGTERM→SIGKILL escalation.
-- **Shutdown:** SIGINT/SIGTERM restore the LED to macOS control and exit non-zero; launchd's `KeepAlive` revives the daemon. `bootout` during install/uninstall stops it permanently. Quitting the app is a no-op for the helper.
 - **Update detection:** Falls back to the recorded revision when binaries can't be read; "unknown" embedded revision (no git at build time) keeps the legacy always-reinstall behavior.
-
-## Cross-Cutting Concerns
-
 **Logging:** `os.log` `Logger` (subsystem `com.magsleep.helper`, categories `daemon` and `socket`). SMC failure logs are throttled to avoid 3s-tick spam; peer uids are logged with `privacy: .public`.
 **Caching:** `SMC.Connection` caches key-info lookups; the sun schedule is refreshed on a 30-min timer; the app probes daemon liveness per refresh (cheap socket connect, no pgrep).
 **Storage:** Root-owned `/Library/Preferences/MagSleep/config.plist` (atomic writes, 0644 so the app can read it), `helper-version.txt` next to it, socket at `/var/run/magsleep.sock` (0666). The bundle embeds `helper-revision.txt`, `helper-cdhash.txt`, and `build-info.json` (builder provenance).

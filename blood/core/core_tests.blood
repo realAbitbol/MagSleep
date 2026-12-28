@@ -1,0 +1,267 @@
+namespace magsleep.core
+
+priv fn ct_temp_path(prefix: str) -> str needs { PosixSys } {
+    "/tmp/${prefix}-${generate_request_id()}"
+}
+
+test "config default and command transitions" {
+    let d = DaemonConfig.default()
+    assert d.mode == .Sleep
+    assert d.enabled
+    assert !d.night_schedule_enabled
+
+    let c1 = DaemonConfig.new(.AlwaysOff, false, true)
+    assert c1.apply(CMD_MODE_SLEEP)
+    assert c1.mode == .Sleep
+    assert c1.enabled
+
+    let c2 = DaemonConfig.new(.Sleep, false, false)
+    assert c2.apply(CMD_MODE_ALWAYS_OFF)
+    assert c2.mode == .AlwaysOff
+    assert c2.enabled
+
+    let c3 = DaemonConfig.new(.Sleep, false, false)
+    assert c3.apply(CMD_ENABLE)
+    assert c3.enabled
+
+    let c4 = DaemonConfig.new(.Sleep, true, false)
+    assert c4.apply(CMD_DISABLE)
+    assert !c4.enabled
+
+    let c5 = DaemonConfig.default()
+    assert c5.apply(CMD_NIGHT_SCHEDULE_ON)
+    assert c5.night_schedule_enabled
+    assert c5.apply(CMD_NIGHT_SCHEDULE_OFF)
+    assert !c5.night_schedule_enabled
+
+    let c6 = DaemonConfig.new(.AlwaysOff, true, false)
+    assert !c6.apply("bogus-command")
+    assert c6.mode == .AlwaysOff
+    assert c6.enabled
+}
+
+test "config apply rejects whitespace and case variants" {
+    for command in [" mode:sleep", "mode:sleep ", "mode:sleep\n", "\tmode:sleep\t", " mode:alwaysOff "] {
+        let c = DaemonConfig.new(.AlwaysOff, true, false)
+        assert !c.apply(command)
+        assert c.mode == .AlwaysOff
+        assert c.enabled
+    }
+    for command in ["Mode:Sleep", "MODE:SLEEP", "Mode:AlwaysOff", "Enable", "DISABLE", "EnAbLe"] {
+        let c = DaemonConfig.new(.Sleep, true, false)
+        assert !c.apply(command)
+        assert c.mode == .Sleep
+        assert c.enabled
+    }
+    let empty = DaemonConfig.new(.AlwaysOff, false, false)
+    assert !empty.apply("")
+    assert empty.mode == .AlwaysOff
+    assert !empty.enabled
+}
+
+test "config plist decode accepts valid shapes and ignores unknown keys" {
+    let valid = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>mode</key><string>alwaysOff</string>\n<key>enabled</key><false/>\n</dict></plist>"
+    let decoded = decode_config(valid) ?? DaemonConfig.default()
+    assert decoded.mode == .AlwaysOff
+    assert !decoded.enabled
+    assert !decoded.night_schedule_enabled
+
+    let with_night = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict><key>mode</key><string>sleep</string><key>enabled</key><true/><key>nightScheduleEnabled</key><true/><key>futureFeature</key><string>whatever</string></dict></plist>"
+    let decoded2 = decode_config(with_night) ?? DaemonConfig.default()
+    assert decoded2.mode == .Sleep
+    assert decoded2.enabled
+    assert decoded2.night_schedule_enabled
+
+    let unknown = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict>\n<key>future</key><dict><key>mode</key><string>alwaysOff</string></dict>\n<key>mode</key><string>alwaysOff</string>\n<key>enabled</key><true/>\n</dict></plist>"
+    let decoded3 = decode_config(unknown) ?? DaemonConfig.default()
+    assert decoded3.mode == .AlwaysOff
+    assert decoded3.enabled
+}
+
+test "config plist decode rejects corrupt, missing keys, unknown mode and bad types" {
+    assert decode_config("garbage").is_none()
+    assert decode_config("").is_none()
+    let unknown_mode = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>lavaLamp</string><key>enabled</key><true/></dict></plist>"
+    assert decode_config(unknown_mode).is_none()
+    let missing_enabled = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>sleep</string></dict></plist>"
+    assert decode_config(missing_enabled).is_none()
+    let bad_enabled_int = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><integer>1</integer></dict></plist>"
+    assert decode_config(bad_enabled_int).is_none()
+    let bad_enabled_str = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><string>false</string></dict></plist>"
+    assert decode_config(bad_enabled_str).is_none()
+    let bad_mode = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><integer>1</integer><key>enabled</key><true/></dict></plist>"
+    assert decode_config(bad_mode).is_none()
+    let bad_night = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>sleep</string><key>enabled</key><true/><key>nightScheduleEnabled</key><string>yes</string></dict></plist>"
+    assert decode_config(bad_night).is_none()
+}
+
+test "config plist round trip" {
+    let config = DaemonConfig.new(.AlwaysOff, false, true)
+    let encoded = encode_config(config)
+    let decoded = decode_config(encoded) ?? DaemonConfig.default()
+    assert decoded.mode == .AlwaysOff
+    assert !decoded.enabled
+    assert decoded.night_schedule_enabled
+}
+
+test "config file store load and fallback" {
+    provide { PosixSys } {
+        let path = ct_temp_path("mgs-config")
+        assert ConfigStore.load(path).mode == .Sleep
+        assert ConfigStore.load(path).enabled
+        assert write_file_text(path, "garbage")
+        assert ConfigStore.load(path).mode == .Sleep
+        assert ConfigStore.load(path).enabled
+        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff, false, true))
+        let loaded = ConfigStore.load(path)
+        assert loaded.mode == .AlwaysOff
+        assert !loaded.enabled
+        assert loaded.night_schedule_enabled
+        assert unlink_raw(path)
+    }
+}
+
+test "LED target precedence matrix" {
+    let disabled = DaemonConfig.new(.AlwaysOff, false, true)
+    assert led_target_color(disabled, true, true, true) == .System
+    assert led_target_color(disabled, false, false, false) == .System
+
+    let sleep = DaemonConfig.new(.Sleep, true, false)
+    assert led_target_color(sleep, true, false, false) == .Off
+    assert led_target_color(sleep, false, true, false) == .Off
+    assert led_target_color(sleep, false, false, false) == .System
+    assert led_target_color(sleep, true, true, false) == .Off
+
+    let always = DaemonConfig.new(.AlwaysOff, true, false)
+    assert led_target_color(always, true, false, false) == .Off
+    assert led_target_color(always, false, false, false) == .Off
+
+    let night_sched = DaemonConfig.new(.Sleep, true, true)
+    assert led_target_color(night_sched, false, false, true) == .Off
+    assert led_target_color(night_sched, false, false, false) == .System
+    assert led_target_color(sleep, false, false, true) == .System
+    let always_night = DaemonConfig.new(.AlwaysOff, true, true)
+    assert led_target_color(always_night, false, false, true) == .Off
+}
+
+test "SMC layout and pure conversions" {
+    assert std.mem.size_of<SMCParamStruct>() == 80
+    assert std.mem.align_of<SMCParamStruct>() == 4
+    assert (four_cc("ACLC") ?? 0) == 0x41434C43
+    assert (four_cc("ABCD") ?? 0) == 0x41424344
+    assert (four_cc("abcd") ?? 0) == 0x61626364
+    let bad1 = try { four_cc("ACL")?; false } catch { e => true }
+    let bad2 = try { four_cc("")?; false } catch { e => true }
+    let bad3 = try { four_cc("ACLCL")?; false } catch { e => true }
+    assert bad1 && bad2 && bad3
+    assert SMC_MAGSAFE_KEY == "ACLC"
+    assert MagSafeColor.raw_value(.System) == 0
+    assert MagSafeColor.raw_value(.Off) == 1
+    assert MagSafeColor.raw_value(.Green) == 3
+    assert MagSafeColor.raw_value(.Amber) == 4
+    assert SMCError.description(SMCError.ServiceNotFound) == "AppleSMC service not found"
+    assert SMCError.description(SMCError.OpenFailed(5)) == "IOServiceOpen failed (5)"
+    assert SMCError.description(SMCError.CallFailed(4)) == "IOConnectCallStructMethod failed (4)"
+    assert SMCError.description(SMCError.SmcResult(0x84)) == "SMC key not found (this Mac may not support the MagSafe LED)"
+    assert SMCError.description(SMCError.SmcResult(1)) == "SMC returned error 1"
+    assert SMCError.description(SMCError.UnexpectedLayout(16)) == "SMCParamStruct has unexpected size 16, refusing to talk to the SMC"
+    assert SMCError.description(SMCError.InvalidKey("ACL")) == "SMC key 'ACL' is not exactly 4 characters"
+}
+
+test "socket protocol request and response round trips" {
+    let request = SocketRequest { id: "abc-123", cmd: CMD_MODE_SLEEP }
+    let line = encode_request_line(request)
+    let parsed = SocketRequest.parse_line(line) ?? SocketRequest { id: "", cmd: "" }
+    assert parsed.id == "abc-123"
+    assert parsed.cmd == CMD_MODE_SLEEP
+
+    let config = DaemonConfig.new(.AlwaysOff, true, true)
+    let response = SocketResponse { id: "abc-123", ok: true, config: .Some(config), error: .None }
+    let rline = response.encode_line()
+    let rparsed = SocketResponse.parse_line(rline) ?? SocketResponse { id: "", ok: false, config: .None, error: .None }
+    assert rparsed.id == "abc-123"
+    assert rparsed.ok
+    assert rparsed.error.is_none()
+    match rparsed.config {
+        .Some(c) => {
+            assert c.mode == .AlwaysOff
+            assert c.enabled
+            assert c.night_schedule_enabled
+        }
+        .None => assert false,
+    }
+
+    let failure = SocketResponse { id: "abc-123", ok: false, config: .None, error: .Some("unknown command") }
+    let fparsed = SocketResponse.parse_line(failure.encode_line()) ?? SocketResponse { id: "", ok: true, config: .None, error: .None }
+    assert !fparsed.ok
+    assert fparsed.config.is_none()
+    match fparsed.error {
+        .Some(message) => assert message == "unknown command"
+        .None => assert false,
+    }
+}
+
+test "socket protocol parse edge cases" {
+    assert SocketRequest.parse_line("not json").is_none()
+    assert SocketResponse.parse_line("not json").is_none()
+    assert SocketResponse.parse_line("{\"ok\":true,\"config\":null,\"error\":null}").is_none()
+    assert SocketResponse.parse_line("{\"id\":\"x\",\"config\":null,\"error\":null}").is_none()
+    assert SocketRequest.parse_line("{\"id\":\"x\"}").is_none()
+    assert SocketResponse.parse_line("{\"id\":1,\"ok\":true,\"config\":null,\"error\":null}").is_none()
+    assert SocketResponse.parse_line("{\"id\":\"x\",\"ok\":\"true\",\"config\":null,\"error\":null}").is_none()
+    assert SocketRequest.parse_line("{\"id\":1,\"cmd\":\"mode:sleep\"}").is_none()
+    assert SocketResponse.parse_line("{\"id\":\"x\",\"ok\":true,\"config\":null,\"error\":null,\"surprise\":1}").is_some()
+    assert SocketResponse.parse_line("").is_none()
+    assert SocketResponse.parse_line("\n").is_none()
+    assert SocketRequest.parse_line("   \n").is_none()
+    assert SocketResponse.parse_line(" \t \n").is_none()
+    assert SocketRequest.parse_line("{\"id\":\"a\",\"cmd\":null}").is_none()
+    assert SocketRequest.parse_line("{\"id\":\"a\",\"cmd\":\"enable\"}\r\n").is_some()
+    assert SocketRequest.parse_line("{\"id\":\"a\",\"cmd\":\"enable\"}\n").is_some()
+
+    let ok = SocketResponse { id: "x", ok: true, config: .None, error: .None }
+    let line = ok.encode_line()
+    assert line.ends_with("\n")
+    let without_last = line[0..(line.len() - 1)]
+    assert !without_last.contains("\n")
+    assert SocketResponse.parse_line(line).is_some()
+    assert SocketResponse.parse_line(RESPONSE_FALLBACK_LINE).is_some()
+}
+
+test "request ids are uppercase UUID v4" {
+    provide { PosixSys } {
+        let id = generate_request_id()
+        assert id.len() == 36
+        assert id.byte(8) == '-'
+        assert id.byte(13) == '-'
+        assert id.byte(18) == '-'
+        assert id.byte(23) == '-'
+        assert id.byte(14) == '4'
+        let variant = id.byte(19)
+        assert variant == '8' || variant == '9' || variant == 'A' || variant == 'B'
+        for i in 0..id.len() {
+            let c = id.byte(i)
+            if i != 8 && i != 13 && i != 18 && i != 23 {
+                assert (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')
+            }
+        }
+    }
+}
+
+test "constants and LED status strings" {
+    assert HELPER_LABEL == "com.magsleep.helper"
+    assert HELPER_BINARY_PATH == "/Library/PrivilegedHelperTools/com.magsleep.helper"
+    assert HELPER_PLIST_PATH == "/Library/LaunchDaemons/com.magsleep.helper.plist"
+    assert CONFIG_FILE_PATH == "/Library/Preferences/MagSleep/config.plist"
+    assert SOCKET_PATH == "/var/run/magsleep.sock"
+    assert HELPER_VERSION_FILE_PATH == "/Library/Preferences/MagSleep/helper-version.txt"
+    assert MAX_MESSAGE_BYTES == 4096
+    assert COFFEE_URL == "https://ko-fi.com/realabitbol"
+    assert OperationMode.raw_value(.Sleep) == "sleep"
+    assert OperationMode.raw_value(.AlwaysOff) == "alwaysOff"
+    assert describe_led_status(false, false, false, .Sleep) == "not installed"
+    assert describe_led_status(true, false, false, .Sleep) == "helper not running"
+    assert describe_led_status(true, true, false, .Sleep) == "disabled (macOS control)"
+    assert describe_led_status(true, true, true, .Sleep) == "sleep mode"
+    assert describe_led_status(true, true, true, .AlwaysOff) == "always off"
+}

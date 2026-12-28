@@ -1,0 +1,138 @@
+namespace magsleep.core
+
+pub fn led_target_color(
+    config: DaemonConfig,
+    is_system_sleeping: bool,
+    is_display_asleep: bool,
+    is_night: bool,
+) -> MagSafeColor {
+    if !config.enabled {
+        return .System
+    }
+    if config.night_schedule_enabled && is_night {
+        return .Off
+    }
+    match config.mode {
+        .Sleep => if is_system_sleeping || is_display_asleep { .Off } else { .System }
+        .AlwaysOff => .Off,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct DaemonLEDState {
+    pub is_sleeping: bool = false
+    pub is_display_asleep: bool = false
+    pub last_written_color: Option<MagSafeColor> = .None
+}
+
+pub fn DaemonLEDState.new(
+    is_sleeping: bool,
+    is_display_asleep: bool,
+    last_written_color: Option<MagSafeColor>,
+) -> DaemonLEDState {
+    DaemonLEDState {
+        is_sleeping: is_sleeping,
+        is_display_asleep: is_display_asleep,
+        last_written_color: last_written_color,
+    }
+}
+
+pub fn DaemonLEDState.default() -> DaemonLEDState {
+    DaemonLEDState {}
+}
+
+pub fn DaemonLEDState.set_sleeping(mut state: DaemonLEDState, sleeping: bool) {
+    state.is_sleeping = sleeping
+}
+
+pub fn DaemonLEDState.set_display_asleep(mut state: DaemonLEDState, asleep: bool) {
+    state.is_display_asleep = asleep
+}
+
+pub fn DaemonLEDState.mark_written(mut state: DaemonLEDState, color: MagSafeColor) {
+    state.last_written_color = .Some(color)
+}
+
+pub fn DaemonLEDState.target(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> MagSafeColor {
+    led_target_color(config, state.is_sleeping, state.is_display_asleep, is_night)
+}
+
+pub fn DaemonLEDState.write_decision(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> Option<MagSafeColor> {
+    let target = state.target(config, is_night)
+    let dedup = match (target, state.last_written_color) {
+        (.System, .Some(.System)) => true
+        _ => false,
+    }
+    if dedup {
+        .None
+    } else {
+        .Some(target)
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct DaemonReassertOutcome {
+    pub cleared_stale_sleep: bool
+    pub write: Option<MagSafeColor>
+}
+
+pub fn DaemonLEDState.heal_stale_sleep(mut state: DaemonLEDState, live_power_awake: Option<bool>) -> bool {
+    if !state.is_sleeping {
+        return false
+    }
+    let awake = match live_power_awake {
+        .Some(value) => value
+        .None => false,
+    }
+    if !awake {
+        return false
+    }
+    state.is_sleeping = false
+    state.is_display_asleep = false
+    true
+}
+
+pub fn DaemonLEDState.reassert(
+    mut state: DaemonLEDState,
+    config: DaemonConfig,
+    is_night: bool,
+    live_power_awake: Option<bool>,
+) -> DaemonReassertOutcome {
+    if !config.enabled {
+        return DaemonReassertOutcome { cleared_stale_sleep: false, write: .None }
+    }
+    let cleared = state.heal_stale_sleep(live_power_awake)
+    let write = state.write_decision(config, is_night)
+    DaemonReassertOutcome { cleared_stale_sleep: cleared, write: write }
+}
+
+pub struct SystemPowerState {}
+
+pub fn SystemPowerState.is_awake(current_power_state: Option<i32>, max_power_state: Option<i32>) -> Option<bool> {
+    let current = match current_power_state {
+        .Some(v) => v
+        .None => return .None
+    }
+    let max_state = match max_power_state {
+        .Some(v) => v
+        .None => return .None
+    }
+    if max_state <= 0 || current < 0 {
+        return .None
+    }
+    if current == max_state {
+        return .Some(true)
+    }
+    if current < max_state {
+        return .Some(false)
+    }
+    .None
+}
+
+pub fn SystemPowerState.initial_sleeping(is_awake: Option<bool>, sleep_image_recent: bool) -> bool {
+    match is_awake {
+        .Some(true) => false
+        .Some(false) => true
+        .None => sleep_image_recent,
+    }
+}

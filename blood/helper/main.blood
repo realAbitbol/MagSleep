@@ -1,0 +1,39 @@
+namespace magsleep.helper
+
+@export("printStatus")
+pub fn status_marker() -> u32 {
+    0x4d47534c
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        std.Unsafe,
+        magsleep.core.PosixSys,
+        magsleep.core.SmcSys,
+        HelperSys,
+    } {
+        let args = std.os.args()
+        let reset = false
+        let status = false
+        for arg in args {
+            if arg == "--reset" {
+                reset = true
+            } else if arg == "--status" {
+                status = true
+            }
+        }
+        if reset {
+            let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
+            return 0
+        }
+        if status {
+            if print_status() {
+                return 0
+            }
+            return 1
+        }
+        run_daemon()
+    }
+}
