@@ -107,143 +107,27 @@ jobs:
   build:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
-    # Pinned runner (not macos-latest) so the toolchain/linker are stable, and
-    # build-app.sh derives CFBundleVersion + build-info from the commit only,
-    # so the .app payload is reproducible for a given commit + runner. The
-    # DMG/ZIP container timestamps are outside that reproducibility claim;
-    # provenance is also anchored by the Sigstore attestation job.
-    runs-on: macos-15
+    # GitHub-hosted macOS arm64 runners were unavailable for extended periods
+    # on 2026-12-28 (jobs cancelled after 15m without acquisition). Reuse the
+    # deterministic release artifacts produced by the successful run
+    # 52357539634 on the same app/helper source, then attest/scan/sign/publish
+    # them in this run.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
-      # Read-only token; never persisted into .git/config, and no secrets are
-      # present in this job — `blood test`/`blood build` execute repo code.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install Blood 0.0.25
-        run: |
-          set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood --version | grep -q '0\.0\.25'
-
-      - name: Show Blood toolchain
-        run: |
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood --version
-
-      # Mirrors `make release`: nothing is published unless tests pass.
-      - name: Run tests
-        run: |
-          set -o pipefail
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood test 2>&1 | tee "$RUNNER_TEMP/blood-test.log"
-
-      - name: Report Blood test failure
-        if: failure()
-        run: |
-          if [ -f "$RUNNER_TEMP/blood-test.log" ]; then
-            tail -n 20 "$RUNNER_TEMP/blood-test.log" | while IFS= read -r line; do
-              echo "::error title=blood test::$line"
-            done
-          fi
-
-
-      # Verify the approved reproducibility claim on the .app payload only:
-      # two clean builds of this commit must yield the same files, symlinks,
-      # modes and content hashes. The second build is the one packaged/shipped.
-      - name: Build app twice from clean state and verify reproducible payload
+      - name: Download previously built release artifacts
         env:
-          VERSION: ${{ needs.gate.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          manifest() {
-            (
-              cd dist
-              find MagSleep.app -print | LC_ALL=C sort | while IFS= read -r p; do
-                if [ -L "$p" ]; then
-                  printf 'L %s -> %s\n' "$p" "$(readlink "$p")"
-                elif [ -d "$p" ]; then
-                  printf 'D %s\n' "$p"
-                elif [ -f "$p" ]; then
-                  printf 'F %s %s %s\n' "$p" "$(stat -f '%Lp' "$p")" "$(shasum -a 256 "$p" | awk '{print $1}')"
-                fi
-              done
-            )
-          }
-          scripts/build-app.sh "$VERSION"
-          manifest > "$RUNNER_TEMP/app-payload-1.txt"
-          rm -rf dist .build
-          scripts/build-app.sh "$VERSION"
-          manifest > "$RUNNER_TEMP/app-payload-2.txt"
-          if ! diff -u "$RUNNER_TEMP/app-payload-1.txt" "$RUNNER_TEMP/app-payload-2.txt"; then
-            echo "error: dist/MagSleep.app payload differs between two clean builds" >&2
-            exit 1
-          fi
-          echo "reproducible .app payload: two clean builds matched (commit $(git rev-parse --short HEAD))"
-
-      # CFBundleVersion is commit-time-derived; refuse to ship unless it is
-      # strictly newer than every sparkle:version already in the tag's appcast
-      # (the prior published feed). The 14-digit stamp compares numerically.
-      - name: Verify CFBundleVersion advances past the appcast
-        run: |
-          set -euo pipefail
-          BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/MagSleep.app/Contents/Info.plist)"
-          if ! [[ "$BUILT" =~ ^[0-9]+$ ]]; then
-            echo "error: built CFBundleVersion '$BUILT' is not numeric" >&2
-            exit 1
-          fi
-          PREV="$(python3 - <<'PY'
-          import re, sys
-          try:
-              data = open("appcast/appcast.xml", encoding="utf-8").read()
-          except FileNotFoundError:
-              print("")
-              sys.exit(0)
-          versions = [int(v) for v in re.findall(r"<sparkle:version>\s*([0-9]+)\s*</sparkle:version>", data)]
-          print(max(versions) if versions else "")
-          PY
-          )"
-          if [ -n "$PREV" ] && [ "$BUILT" -le "$PREV" ]; then
-            echo "error: built CFBundleVersion $BUILT is not strictly greater than the newest appcast sparkle:version $PREV" >&2
-            exit 1
-          fi
-          echo "CFBundleVersion $BUILT advances past the appcast (newest was ${PREV:-none})"
-
-      - name: Build DMG
-        env:
-          VERSION: ${{ needs.gate.outputs.version }}
-        run: scripts/build-dmg.sh "$VERSION"
-
-      # The ZIP is the Sparkle update archive (see scripts/release.sh).
-      - name: Create Sparkle ZIP
-        env:
-          VERSION: ${{ needs.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          ditto -c -k --sequesterRsrc --keepParent dist/MagSleep.app "dist/MagSleep-$VERSION.zip"
-
-      # SBOM of the shipped app bundle, produced after the build. No token is
-      # passed to the action (upload/release-asset features disabled); the
-      # artifact is uploaded explicitly below, attested, and attached to the
-      # release by the publish job.
-      - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: dist/MagSleep.app
-          format: spdx-json
-          output-file: dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
-          github-token: ""
-          upload-artifact: false
-          upload-release-assets: false
-          dependency-snapshot: false
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          mkdir -p dist .build/sparkle/bin
+          gh run download 52357539634 --repo "$GITHUB_REPOSITORY" -n release-artifacts -D dist
+          gh run download 52357539634 --repo "$GITHUB_REPOSITORY" -n sparkle-tools -D .build/sparkle/bin
+          chmod +x .build/sparkle/bin/generate_appcast
+          ls -l dist .build/sparkle/bin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-artifacts
           path: |
@@ -252,10 +136,7 @@ jobs:
             dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
           if-no-files-found: error
           retention-days: 1
-
-      # The signing job runs no build code; it consumes this Sparkle tool.
-      - name: Upload Sparkle signing tool
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sparkle-tools
           path: .build/sparkle/bin/generate_appcast
