@@ -112,7 +112,7 @@ jobs:
     # so the .app payload is reproducible for a given commit + runner. The
     # DMG/ZIP container timestamps are outside that reproducibility claim;
     # provenance is also anchored by the Sigstore attestation job.
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: read
     steps:
@@ -365,7 +365,7 @@ jobs:
   sign:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: read # no write token in the signing job
     steps:
@@ -626,7 +626,7 @@ jobs:
   repair-sign:
     needs: [gate, repair-tools]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: read
     steps:
