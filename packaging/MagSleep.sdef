@@ -2,6 +2,26 @@
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
 <dictionary>
     <suite name="MagSleep Suite" code="MgsL" description="Commands to control the MagSafe LED">
+        <record-type name="LED status details" code="MgSt" description="Detailed MagSleep and helper status">
+            <property name="installed" code="inst" type="boolean" description="Whether the privileged helper is installed">
+                <cocoa key="installed"/>
+            </property>
+            <property name="running" code="rnng" type="boolean" description="Whether the helper daemon answered at query time">
+                <cocoa key="running"/>
+            </property>
+            <property name="enabled" code="enab" type="boolean" description="Whether MagSleep is enabled">
+                <cocoa key="enabled"/>
+            </property>
+            <property name="mode" code="mode" type="text" description="Active mode: sleep or alwaysOff">
+                <cocoa key="mode"/>
+            </property>
+            <property name="nightSchedule" code="nsch" type="boolean" description="Whether the night schedule is enabled">
+                <cocoa key="nightSchedule"/>
+            </property>
+            <property name="helperUpToDate" code="hupd" type="boolean" description="Whether the installed helper matches the bundled one (missing when no helper is installed or while a helper comparison is still pending; reported as a boolean once complete)">
+                <cocoa key="helperUpToDate"/>
+            </property>
+        </record-type>
         <command name="set led mode" code="MgsLsmde" description="Set how the MagSafe LED behaves (sleep, alwaysOff, or disabled)">
             <cocoa class="SetLEDModeCommand"/>
             <direct-parameter type="text" description="sleep, alwaysOff, or disabled"/>
@@ -15,6 +35,10 @@
         <command name="get led status" code="MgsLgsts" description="Report how the MagSafe LED is currently managed">
             <cocoa class="GetLEDStatusCommand"/>
             <result type="text"/>
+        </command>
+        <command name="get led status details" code="MgsLgstd" description="Report detailed helper and LED status (installed, running, enabled, mode, nightSchedule, helperUpToDate)">
+            <cocoa class="GetLEDStatusDetailsCommand"/>
+            <result type="LED status details"/>
         </command>
     </suite>
 </dictionary>

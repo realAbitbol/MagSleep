@@ -29,6 +29,10 @@ fi
 # The permalink is derivable from the local sha256 alone, so it is computed
 # before the key check — even a skipped scan still yields a proof link.
 SHA="$(shasum -a 256 "$FILE" | awk '{print $1}')"
+if ! [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "error: shasum did not return a valid sha256" >&2
+    exit 2
+fi
 echo "sha256=$SHA"
 echo "permalink=https://www.virustotal.com/gui/file/$SHA/detection"
 
@@ -40,7 +44,16 @@ fi
 
 API="https://www.virustotal.com/api/v3"
 
-# Parse a single field out of a VirusTotal JSON response.
+# Any value derived from a network response is untrusted. Strip CR/LF and all
+# other control/non-printable characters and cap the length so a hostile API
+# body can never inject a second key=value line (or terminal escape) into the
+# output the release workflow parses.
+sanitize_value() {
+    LC_ALL=C tr -cd '[:print:]' | cut -c1-200
+}
+
+# Parse a single scalar field out of a VirusTotal JSON response. Non-scalar
+# values become empty: callers only expect scalar ids/statuses/messages.
 json_field() {
     # $1 = JSON text, $2 = dotted path, e.g. "data.attributes.status"
     python3 -c '
@@ -50,7 +63,9 @@ def lookup(obj, path):
         if not isinstance(obj, dict) or key not in obj:
             return ""
         obj = obj[key]
-    return obj if isinstance(obj, (str, int, float)) else json.dumps(obj)
+    if isinstance(obj, bool) or not isinstance(obj, (str, int, float)):
+        return ""
+    return str(obj).replace("\r", " ").replace("\n", " ")
 print(lookup(json.loads(sys.argv[1]), sys.argv[2]))
 ' "$1" "$2" 2>/dev/null || true
 }
@@ -61,9 +76,17 @@ UPLOAD_JSON="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-ti
     "$API/files" 2>/dev/null || true)"
 
 ANALYSIS_ID="$(json_field "$UPLOAD_JSON" "data.id")"
-if [ -z "$ANALYSIS_ID" ]; then
+# VirusTotal v3 analysis ids are URL-safe/base64 blobs (e.g. ending in "=="),
+# so accept the whole base64/base64url alphabet plus padding, and percent-encode
+# the id when building the poll URL below.
+if ! [[ "$ANALYSIS_ID" =~ ^[A-Za-z0-9+/=_-]{1,256}$ ]]; then
     echo "status=failed"
-    echo "reason=upload did not return an analysis id ($(json_field "$UPLOAD_JSON" "error.message"))"
+    ERROR_MESSAGE="$(json_field "$UPLOAD_JSON" "error.message" | sanitize_value)"
+    if [ -n "$ERROR_MESSAGE" ]; then
+        printf 'reason=upload did not return a valid analysis id (%s)\n' "$ERROR_MESSAGE"
+    else
+        echo "reason=upload did not return a valid analysis id"
+    fi
     exit 0
 fi
 
@@ -72,13 +95,14 @@ fi
 # min) is a safety valve only reachable during a VirusTotal outage — a normal
 # analysis finishes in ~1-2 min. Transient network errors yield an empty
 # result: three consecutive empties abort early instead of wasting the window.
+ANALYSIS_ID_URL="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$ANALYSIS_ID")"
 POLLS=12
 EMPTY_IN_A_ROW=0
 for _ in $(seq 1 "$POLLS"); do
     sleep 25
     RESULT="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 \
         -H @- \
-        "$API/analyses/$ANALYSIS_ID" 2>/dev/null || true)"
+        "$API/analyses/$ANALYSIS_ID_URL" 2>/dev/null || true)"
     STATUS="$(json_field "$RESULT" "data.attributes.status")"
     if [ -z "$STATUS" ]; then
         EMPTY_IN_A_ROW=$((EMPTY_IN_A_ROW + 1))
@@ -91,20 +115,54 @@ for _ in $(seq 1 "$POLLS"); do
     fi
     EMPTY_IN_A_ROW=0
     if [ "$STATUS" = "completed" ]; then
-        python3 - "$RESULT" <<'PY'
-import json, sys
+        if ! python3 - "$RESULT" <<'PY'
+import json, re, sys
 from urllib.parse import quote
-stats = json.loads(sys.argv[1])["data"]["attributes"]["stats"]
-total = sum(stats.values())
-malicious = int(stats.get("malicious", 0))
-print(f"status=completed")
-print(f"verdict={malicious} malicious / {total} engines")
-print(f"badge={quote(f'{malicious} malicious/{total}', safe='')}")
+
+data = json.loads(sys.argv[1])
+stats = data["data"]["attributes"]["stats"]
+if not isinstance(stats, dict):
+    raise SystemExit(1)
+total = 0
+for value in stats.values():
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise SystemExit(1)
+    total += value
+malicious = stats.get("malicious", 0)
+if isinstance(malicious, bool) or not isinstance(malicious, int) or malicious < 0:
+    raise SystemExit(1)
+verdict = f"{malicious} malicious / {total} engines"
+badge = quote(f"{malicious} malicious/{total}", safe="")
+if not re.fullmatch(r"[0-9]+ malicious / [0-9]+ engines", verdict):
+    raise SystemExit(1)
+if not re.fullmatch(r"[A-Za-z0-9%._~-]+", badge):
+    raise SystemExit(1)
+print("status=completed")
+print(f"verdict={verdict}")
+print(f"badge={badge}")
 PY
+        then
+            echo "status=failed"
+            echo "reason=malformed VirusTotal result payload"
+            exit 0
+        fi
         exit 0
     fi
+    case "$STATUS" in
+        queued|in-progress)
+            ;;
+        *)
+            # Only the documented pending statuses are allowed to keep polling;
+            # any other non-empty status is unrecognised and fails closed.
+            SAFE_STATUS="$(printf '%s' "$STATUS" | sanitize_value)"
+            echo "status=failed"
+            printf 'reason=unexpected analysis status (%s)\n' "$SAFE_STATUS"
+            exit 0
+            ;;
+    esac
 done
 
+# Poll cap reached while VirusTotal still reports a pending analysis.
 echo "status=submitted"
 echo "reason=analysis still pending after the poll cap (VirusTotal may be slow)"
 exit 0

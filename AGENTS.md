@@ -7,16 +7,19 @@
 
 ## Project
 
-macOS menu bar app (AppKit) that turns off the MagSafe LED on sleep, restores on wake. Apple Silicon (arm64) only, macOS 14+, Swift 5.10.
+macOS menu bar app (AppKit) that turns off the MagSafe LED on sleep, restores on wake, and can keep it off. Apple Silicon (arm64) only, macOS 15.0+, written in **Blood 0.0.25** (Clang 16+ required). The app loads Sparkle 2.10.0 at runtime from the bundled framework; no Swift sources or SwiftPM remain.
 
 ## Structure
 
-- `Sources/MagSleep/` — AppKit menu bar app (`@main` in `MagSleepApp.swift`)
-- `Sources/MagSleepHelper/` — privileged LaunchDaemon (`magsleep-helper`) that writes to the SMC as root
-- `Sources/MagSleepCore/` — shared library: SMC I/O (`SMC.swift`), paths/constants, pure daemon state (`DaemonState.swift`), socket protocol types (`SocketProtocol.swift`), and the shared plumbing both processes use instead of hand-copying: `UnixSocket` (sockaddr/writeAll), `BoundedProcess` (bounded subprocess wait+drain), `SocketCommandHandler` (pure request dispatch)
-- `Tests/MagSleepCoreTests/` — XCTest unit tests for the core logic
-- `packaging/` — `Info.plist` template (version/build substituted at build time), LaunchDaemon plist
-- `scripts/` — `build-app.sh` assembles the `.app` bundle; helper install/uninstall scripts bundled at build time
+- `workspace.blood` — Blood workspace (`magsleep.core`, `magsleep.helper`, `magsleep.app`, `magsleep.verify_key`, vendored `objc`)
+- `blood/core/` — `magsleep.core` shared library: constants/config codec/store, socket protocol/framing/peer auth/server/client, AppleSMC client, Mach-O content hash, helper lifecycle, sun schedule/day/night, bounded subprocess runner, daemon LED/display state machines, POSIX/IOKit FFI. Tests are sibling `*_tests.blood` files (41 tests).
+- `blood/helper/` — `magsleep.helper` privileged LaunchDaemon (`magsleep.helper.main`): IOKit/CoreFoundation power/display FFI, event loop, socket server integration, `--reset`/`--status`, config persistence, SMC writes, night schedule worker, SIGPIPE ignored.
+- `blood/app/` — `magsleep.app` menu bar app: `main.blood` entry/class registration/callbacks, `objc_support.blood` Objective-C/AppKit/Foundation/ServiceManagement/Sparkle selectors, `state.blood` AppContext + refresh/menu state, `ui.blood` menu/status item construction, `actions.blood` menu actions/startup/onboarding/alerts/Sparkle, `helper_manager.blood` socket/privileged script flows, `applescript.blood` NSScriptCommand handlers, `ui_copy.blood` exact UI strings.
+- `blood/tools/verify-key/` — `magsleep.verify_key` Sparkle EdDSA key verifier.
+- `blood/third_party/objc/` — vendored `pkg/objc` 0.0.25 helpers (handles, ClassBuilder, libdispatch main queue, try/weak) so workspace checks are clean and class registration remains available.
+- `packaging/` — Info.plist template (version/build substituted), LaunchDaemon plist, AppleScript sdef, static `AppIcon.icns`.
+- `scripts/` — `build-app.sh` (Blood builds + Sparkle fetch + bundle/cdhash/provenance), `fetch-sparkle.sh` (pinned 2.10.0 + SHA-256), `sign-appcast.sh`, `install-helper.sh`, `uninstall-helper.sh`, `doctor.sh`, release/signing/scanning scripts, git hook.
+- `Documentation/adr/` — ADRs (`0001-ad-hoc-signing.md`, `0002-private-apis-and-display-detection.md`).
 
 ## Build & Run
 
@@ -24,16 +27,17 @@ All commands are Makefile targets (Blood must be on PATH at `$HOME/.blood/bin`):
 
 |Command|Description|
 |---|---|
-| `make app` | Build `dist/MagSleep.app` (release, arm64) |
-| `make run` | Build and open the app bundle |
-| `make install` | Copy app to `/Applications` |
-| `make dmg VERSION=X.Y.Z` | Create distributable DMG |
-| `make test` | Run `swift test` (MagSleepCoreTests) |
-| `make lint` | Run SwiftLint + the Lethen dead-code scan (also runs in the git pre-commit hook) |
-| `make release VERSION=X.Y.Z` | **CI-only release driver**: validate CHANGELOG section, bump README/Makefile version refs, commit, tag `vX.Y.Z`, push — CI builds + publishes (no local build) |
-| `make clean` | Remove `.build` and `dist` |
+|`make app`|Build `dist/MagSleep.app` (Blood release, arm64)|
+|`make run`|Open `dist/MagSleep.app`, building it only if missing|
+|`make install`|Copy `dist/MagSleep.app` to `/Applications` (replaces app)|
+|`make dmg VERSION=X.Y.Z`|Create distributable DMG|
+|`make test`|`blood test`|
+|`make lint`|`blood check` + `blood lint`|
+|`make doctor`|Read-only local diagnostic (`scripts/doctor.sh`), exit 1 only on FAIL|
+|`make release VERSION=X.Y.Z`|**CI-only release driver** (no local build)|
+|`make clean`|Remove `.build` and `dist`|
 
-`scripts/build-app.sh` does the real work: `swift build -c release --arch arm64`, copies binaries + helper scripts + plists into the `.app` bundle, and codesigns with an ad-hoc signature.
+Build/test a package directly: `blood check blood/core`, `blood check blood/helper`, `blood check blood/app`, `blood test blood/core`, `blood build magsleep.app.main --target macos-arm64 -o /tmp/magsleep-app`.
 
 `scripts/build-app.sh` builds `magsleep.app.main` and `magsleep.helper.main` with `blood`, fetches `.build/sparkle/` via `scripts/fetch-sparkle.sh`, copies the static `packaging/AppIcon.icns`, helper scripts, sdef, LaunchDaemon plist, and Sparkle.framework, embeds `helper-revision.txt`/`helper-cdhash.txt`/`build-info.json`, derives a deterministic 14-digit UTC-seconds `CFBundleVersion`, marks dirty tracked trees with `<sha>-dirty`, and ad-hoc signs. The helper cdhash pin is required and validates.
 
@@ -45,36 +49,31 @@ Two processes, IPC over a unix-domain socket:
 
 ```
 MagSleep.app (user)
-  ├─ AppleScript "do shell script … with administrator privileges" → runs a bundled .sh as root
-  │    (install-helper.sh, uninstall-helper.sh only)
-  └─ HelperConnection → connects to /var/run/magsleep.sock (request/ack, no admin)
+  ├─ AppleScript "do shell script … with administrator privileges" → install-helper.sh / uninstall-helper.sh
+  └─ HelperConnection (magsleep.core) → /var/run/magsleep.sock (JSON line request/ack)
 magsleep-helper (root LaunchDaemon)
-  ├─ SocketServer → listens on /var/run/magsleep.sock, one connection per request,
-  │    JSON line protocol (SocketRequest/SocketResponse), rejects non-console peers
-  └─ event-driven: IORegisterForSystemPower + IOPS power-source changes
+  ├─ SocketServer (core) → /var/run/magsleep.sock, one connection/request, peer uid via getpeereid vs console uid (fail closed), 4096-byte cap
+  ├─ event-driven: IORegisterForSystemPower + 1s display poll of internal IOMobileFramebuffer brightness + legacy IODisplayWrangler fallback + 3s re-assert + 30m sun schedule
+  └─ persistent SMC.Connection writing ACLC (0 system, 1 off, 3 green, 4 amber); zero SMC traffic while Disabled
 ```
 
-- **Privileged operations**: install and uninstall run bundled shell scripts via AppleScript. Mode changes, enable, and disable are NOT privileged — the app connects to the daemon's unix socket (`/var/run/magsleep.sock`, mode 0666) and sends `mode:sleep` / `mode:alwaysOff` / `enable` / `disable` as a JSON line; the daemon replies with an ack (success + new config, or an error string). `HelperManager.sendRequest` reports real results — no optimistic success. The daemon validates the connecting peer's uid via `getpeereid` against the console user (`SCDynamicStoreCopyConsoleUser`).
-- **Helper lifecycle**: install = `install-helper.sh` (bootout old job, wait for launchd to release it, copy binary + plist, write `helper-version.txt`, validate, bootstrap with retries; serialized with `lockf` so racing installs can't fight over launchd); disable = socket request `disable` (sets `config.enabled = false`, LED back to macOS — does NOT unload the daemon); uninstall = `uninstall-helper.sh` (bootout, `--reset` LED, remove files + config dir + socket + `/tmp/magsleep`).
-- **Config**: `/Library/Preferences/MagSleep/config.plist` (root-owned, written by the daemon). Fields: `mode` (`.sleep` default / `.alwaysOff`), `enabled`. Missing/corrupt config falls back to `DaemonConfig.default` on startup. The app reflects it immediately via a config-directory watch (15s timer as fallback).
-- **Helper tracking**: `build-app.sh` embeds the **helper revision** (last commit touching `Sources/MagSleepHelper`, `Sources/MagSleepCore`, `packaging`, or `install-helper.sh`) into the bundle as `helper-revision.txt`. `install-helper.sh` writes it to `helper-version.txt` next to the config. On launch the app compares the installed revision to its own; a mismatch triggers an update prompt — so the unchanged helper is only reinstalled when helper-affecting code actually changed (not on every app release).
-- **SMC**: `ACLC` key via `IOConnectCallStructMethod`. `0` = macOS control (default), `1` = off, `3` = green, `4` = amber. Writes require root, hence the LaunchDaemon. The daemon keeps one persistent `SMC.Connection` (no open/close churn); when Disabled it does zero SMC traffic.
-- **Sleep detection**: event-driven via `IORegisterForSystemPower` (also handles `kIOMessageCanSystemSleep` → `IOAllowPowerChange`). Display sleep is detected separately via IODisplayWrangler interest notifications (`kIOMessageDeviceWillPowerOff`/`kIOMessageDeviceHasPoweredOn` — the only mechanism that works from a system daemon with no GUI session). The `sleepimage` mtime check is used only once at startup to seed the state if launchd revives the daemon while the Mac is still asleep. `alwaysOff` is re-asserted on power-source changes (`IOPSNotificationCreateRunLoopSource`) and by a slow 3s re-assert timer; the optional **night schedule** (LED off sunset→sunrise) re-asserts the same way, with sun times fetched from `corebrightnessdiag sunschedule` (30-min timer, 20:00–07:00 fallback).
+- **Config**: `/Library/Preferences/MagSleep/config.plist` (root-owned, 0644, daemon-written; app reads). Fields `mode` (`sleep` default / `alwaysOff`), `enabled`, `nightScheduleEnabled`. Missing/corrupt config falls back to default; daemon heals on startup.
+- **Helper lifecycle**: `install-helper.sh` verifies bundle signature + cdhash pin, serializes with `lockf`, bootouts old job, installs binary/plist, strips xattrs, re-signs, validates, bootstraps with retries, writes `helper-version.txt` on success. App compares Mach-O content hashes first (`MachOContentHash`), revision fallback. `--reset` restores system LED; `--status` prints one read-only JSON object (`contentHash`, `enabled`, `mode`, `nightScheduleEnabled`, `revision`). `printStatus` string marker remains in helper for doctor detection.
+- **App UI**: AppKit runtime classes registered before `NSApplication.run()` via vendored `pkg/objc` ClassBuilder (`MagSleepAppDelegate`, `MagSleepTarget`, five NSScriptCommand subclasses). AppContext is a Copy struct allocated with `PosixSys.malloc` and stored in each custom class's `_ctx` ivar; callbacks re-enter it via `objc.with_receiver` + `ivar_get`. All selectors use custom `@repr(transparent)` ObjH handles with `@objc` extern services. Menu status items mirror the approved menu titles/tooltips/icons/tags; actions dispatch by NSMenuItem tag. Alerts match the UI copy constants in `ui_copy.blood`. AppleScript handlers compute live status directly from config/socket/Mach-O hashes.
+- **Sparkle**: no link-time dependency; app loads `Contents/Frameworks/Sparkle.framework` via `NSBundle bundleWithPath:`/`load` and creates `SPUStandardUpdaterController`; unavailable if load/class/controller fails (`Check for Updates…` disabled with tooltip).
+- **Display-off detection**: 1s poll of internal framebuffer brightness; `AppleClamshellState` guard makes clamshell-with-external-display unknown (documented limitation); legacy fallback only if no internal framebuffer at startup.
+- **Diagnostics**: `make doctor` runs `scripts/doctor.sh` (read-only); helper `--status` + content hash comparison + capability mismatch detection.
 
-- `Sources/MagSleep/HelperManager.swift` — install/uninstall via osascript, socket mode/enable/disable with real acks, socket liveness probe, version check
-- `Sources/MagSleep/HelperConnection.swift` — unix socket client (connect/send/read, short timeouts), `probe()` for liveness
-- `Sources/MagSleepHelper/main.swift` — `PowerDaemon`: sleep/wake + power-source events, config, LED control
-- `Sources/MagSleepHelper/SocketServer.swift` — event-driven unix socket server (accept/read/respond per connection, `getpeereid`, self-healing socket file)
-- `Sources/MagSleepCore/DaemonState.swift` — pure state transitions (`DaemonConfig.apply`, `DaemonConfig.load`, `LEDTarget`)
-- `Sources/MagSleep/StatusItemController.swift` — menu bar UI (icon per mode), config-dir watch + 15s fallback timer; menu: mode items with checkmarks (Sleep Mode / Always Off / Disabled), Launch at Login, Night Schedule, Check for Updates, Report a Problem, Buy me a coffee, Uninstall, About
-- `Sources/MagSleep/OnboardingWindowController.swift` — first-run setup window (install helper + pick mode + Launch at Login in one step)
-- The app offers "Launch at Login" only when running from `/Applications` (`SMAppService.mainApp` pins the bundle path it registers from). "Check for Updates" queries the GitHub Releases API (repo: realAbitbol/MagSleep), throttled to once per day.
-- **Releases are CI-only.** `make release VERSION=X.Y.Z` (`scripts/release.sh`) does only what GitHub needs to build + publish the next release: validates the CHANGELOG section, sed-updates the README `VERSION=1.0.x` examples + Makefile default, commits `Release vX.Y.Z`, creates the annotated tag `vX.Y.Z`, and pushes branch + tag. The actual build (from scratch on a GitHub runner), VirusTotal scan, Sparkle appcast signing, attestation, and publish all happen in `.github/workflows/release.yml` — so every published DMG is provably GitHub-built (never locally tampered). No local build, DMG, or `gh` ever happens in the release flow.
-- **CI release path** (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag builds the DMG from scratch on a macOS runner, runs the VirusTotal scan with the `VIRUSTOTAL_API_KEY` **repo secret**, signs the Sparkle appcast with the `SPARKLE_EDDSA_KEY` **repo secret** (piped to `generate_appcast --ed-key-file -`, never written to a file), attests the DMG + ZIP with `actions/attest` (Sigstore SLSA provenance — verify any release DMG with `gh attestation verify MagSleep-X.Y.Z.dmg --owner realAbitbol`), publishes the GitHub Release (DMG + ZIP), then commits the signed appcast to `master` (the feed is served from GitHub raw — committed after the release so master never advertises a not-yet-live asset). It skips at the top of the job if the tag's release already exists. `build-app.sh` embeds `Contents/Resources/build-info.json` recording the builder (`github-actions` + workflow-run URL + commit, or `local`) so any DMG can be traced to its build run. The (now unused) local appcast-signing key lives in the login keychain under service `https://sparkle-project.org` (44-char base64): `security find-generic-password -s "https://sparkle-project.org" -w`.
-- **Every release must have a changelog entry.** Keep the released version's `## [x.y.z]` section in `CHANGELOG.md` updated before releasing; the CI workflow extracts that section as the GitHub release body and the embedded release notes in the Sparkle appcast (shown in the in-app update window), and **fails the job** if the section is missing — so always write the changelog first (`make release` validates it before you even commit).
-- Notarization requires a paid Apple Developer Program membership (Developer ID cert); the app is ad-hoc signed and `make notarize` skips gracefully without a cert.
 ## Tests
 
-`make test` runs `Tests/MagSleepCoreTests` (XCTest): request → config transitions, config decode/fallback, LED target logic, SMC struct layout, constants/paths, and the socket JSON protocol round-trips.
+- `blood test blood/core`: 41 tests across config/protocol/SMC layout/socket framing/peer auth/command handler/socket server live integration/helper connection/helper lifecycle/Mach-O hashing (thin + fat32/fat64 + lipo fixture)/bounded process/time/sun schedule/day-night/daemon LED state/display power.
+- App: `blood check blood/app` + build; API smoke via AppleScript (`get led status`, `get led status details`).
+- Helper: build + `--status` JSON/read-only verification + `strings` printStatus marker.
+- `make doctor` and `bash -n`/YAML validation cover scripts and CI.
 
-The git **pre-commit hook** (`make install-hooks`) runs SwiftLint, the Lethen dead-code scan, `swift test`, and a warnings-as-errors build; a commit is blocked if any fails. It requires `swiftlint` and `lethen` installed (`brew install swiftlint albovsky/tap/lethen`). Keep the helper's entry point as `@main` (in `MagSleepHelperMain.swift`) — Lethen cannot trace top-level executable code and would otherwise report the whole daemon as dead. Known false positives are marked in-source with `// periphery:ignore` (SMC kernel-layout struct fields read via `IOConnectCallStructMethod`, and retained-for-lifetime properties).
+## Notes
+
+- Never add Swift, SwiftLint, Lethen or SwiftPM dependencies; Blood 0.0.25 + vendored objc only.
+- Blood has no `import`; use fully qualified `magsleep.core.*` / `objc.*` names and declare dependencies in `package.blood`.
+- `@objc` nullable object returns must be `Option<ObjH>`; passing a null handle where AppKit expects nil traps, so pass non-null objects or use Option parameters.
+- `serve`/privileged operations during verification are manual only; do not auto-install or modify the installed helper without user approval.

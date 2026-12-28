@@ -50,8 +50,8 @@ Intel Macs are not supported.
 
 1. Download the latest MagSleep DMG from the [Releases](https://github.com/realAbitbol/MagSleep/releases) page.
 2. Open the DMG and drag **MagSleep** into **Applications**.
-3. Launch MagSleep (it will appear as an icon in the menu bar).
-4. Click the menu bar icon and choose **Sleep Mode** (or **Always Off**) — this installs the helper and asks for your admin password once.
+3. Launch MagSleep. Because the helper is not installed yet, it opens the **Welcome to MagSleep** onboarding window: pick **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** (asks for your admin password once).
+4. After installation the app stays in the menu bar; you can change mode, toggle **Night Schedule**, or enable **Disabled** from the menu bar icon at any time. Clicking **Sleep Mode** or **Always Off** in the menu before the helper is installed only opens onboarding — it does not install directly, and **Disabled** is not offered there.
 
 > [!IMPORTANT]
 > MagSleep is **ad-hoc signed, not notarized** (notarization requires a paid Apple Developer Program membership). macOS therefore quarantines the downloaded app, and Gatekeeper may block the first launch. This is expected — unblock it with one of the methods below.
@@ -105,12 +105,12 @@ No output means the flag is gone and Gatekeeper will no longer block it.
 
 ## How to use
 
-1. Click the menu bar icon and choose a mode:
+1. On first launch, MagSleep opens the **Welcome to MagSleep** onboarding window (also opened if you click **Sleep Mode** or **Always Off** in the menu before the helper is installed). Choose **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** to install the root helper and enter your admin password once. **Disabled** is not offered in onboarding; it becomes available from the menu once the helper is installed.
+2. After installation, click the menu bar icon and choose a mode at any time:
    - **Sleep Mode** — LED off while the Mac sleeps, restored to macOS on wake (recommended)
    - **Always Off** — LED stays off at all times
    - **Disabled** — hand the LED back to macOS entirely
-2. The first mode selection installs the small root helper and asks for your admin password once.
-3. Optionally enable **Launch at Login** so MagSleep starts automatically.
+3. Optionally enable **Launch at Login** from the menu so MagSleep starts automatically.
 
 That's it. Sleep and wake are handled automatically — the helper keeps running even if you quit the menu bar app, as long as it stays enabled.
 
@@ -121,14 +121,17 @@ That's it. Sleep and wake are handled automatically — the helper keeps running
 | **Sleep Mode** | LED off while the Mac sleeps, restored to macOS on wake |
 | **Always Off** | LED stays off at all times (re-asserted even after plug-in/unplug) |
 | **Disabled** | Hand the LED back to macOS entirely |
-| **Night Schedule** | Keep the LED off from sunset to sunrise |
+| **Night Schedule** | Keep the LED off from sunset to sunrise (dimmed while the helper is not running or is disabled) |
 | **Launch at Login** | Start MagSleep when you log in |
-| **Check for Updates…** | Check for updates via Sparkle (also checked automatically twice a day) |
+| **Check for Updates…** | Check for app updates via Sparkle (also checked automatically twice a day); disabled when the updater cannot start |
+| **Update Helper…** | Shown only when the installed helper differs from the helper bundled with this app; reinstalls it with an admin prompt |
 | **Report a Problem** | Open the GitHub issue tracker with your app version + helper revision pre-filled |
 | **Buy me a coffee** | [ko-fi.com/realabitbol](https://ko-fi.com/realabitbol) |
 | **Uninstall MagSleep…** | Full cleanup, then quit |
 | **About MagSleep…** | App version and helper status |
 | **Quit MagSleep** | Quit the menu bar UI (the helper keeps running if enabled) |
+
+When the installed helper is outdated, the menu-bar icon switches to a download arrow with the tooltip **Helper update available**, and the **Update Helper…** item appears in the menu. Night Schedule and mode changes are disabled while an install/reconnect is in progress; **Check for Updates…** is disabled with an explanatory tooltip if the Sparkle updater failed to start.
 
 ## Automation
 
@@ -142,14 +145,27 @@ tell application "MagSleep"
     turn LED off
     turn LED on
     get led status
+    get led status details
 end tell
 ```
 
+`get led status` returns a short human-readable sentence from a live socket probe at query time. `get led status details` is an additive structured record with these fields:
+
+| Field | Meaning |
+|-------|---------|
+| `installed` | Whether the privileged helper is installed |
+| `running` | Whether the helper daemon answered at query time |
+| `enabled` | Whether MagSleep is enabled |
+| `mode` | Active mode: `sleep` or `alwaysOff` |
+| `nightSchedule` | Whether the night schedule is enabled |
+| `helperUpToDate` | Whether the installed helper matches the bundled one (omitted when no helper is installed, and while an installed helper's comparison is still pending; once complete, queries report the boolean) |
+
 ## How to update
 
-- **Automatic**: MagSleep checks for new versions twice a day and offers the update when one is available.
+- **Automatic**: Sparkle checks the appcast every 12 hours and offers new app versions when one is available.
 - **Manual**: click **Check for Updates…** in the menu bar to check right now.
-- Updates are downloaded and installed **in-place by Sparkle** (no DMG, no need to reinstall), then the app relaunches.
+- App updates are downloaded and installed **in-place by Sparkle** (no DMG, no need to reinstall), then the app relaunches.
+- If the helper itself changed, MagSleep shows an **Update Helper…** menu item (and a launch prompt) because updating the helper needs your admin password once.
 - If you ever reinstall from a fresh DMG instead, macOS may block it again — see the Gatekeeper guide in *How to install* above.
 
 ## How to uninstall
@@ -165,6 +181,7 @@ sudo launchctl bootout system/com.magsleep.helper 2>/dev/null || true
 sudo /Library/PrivilegedHelperTools/com.magsleep.helper --reset 2>/dev/null || true
 sudo rm -f /Library/PrivilegedHelperTools/com.magsleep.helper
 sudo rm -f /Library/LaunchDaemons/com.magsleep.helper.plist
+sudo rm -f /var/run/magsleep.sock
 sudo rm -rf /Library/Preferences/MagSleep
 sudo rm -rf /Library/Logs/MagSleep
 sudo rm -rf /tmp/magsleep
@@ -188,7 +205,7 @@ Building requires **Blood 0.0.25** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 git clone <repo-url>
 cd MagSleep
 make app VERSION=1.3.8    # build dist/MagSleep.app
-make install VERSION=1.3.8  # copy to /Applications
+make install              # copy the built app to /Applications
 # or
 make dmg VERSION=1.3.8    # dist/MagSleep-1.3.8.dmg
 ```
@@ -199,24 +216,25 @@ make dmg VERSION=1.3.8    # dist/MagSleep-1.3.8.dmg
 |---------|--------|
 | `make app VERSION=x.y.z` | Build `dist/MagSleep.app` with that version |
 | `make dmg VERSION=x.y.z` | `dist/MagSleep-<version>.dmg` |
-| `make install VERSION=x.y.z` | Copy the built app to `/Applications` (never silently rebuilds) |
-| `make run` | Build and open |
+| `make install` | Copy `dist/MagSleep.app` to `/Applications` (replacing any existing app; requires write access to `/Applications`). If the app already exists it is copied as-is and `VERSION` is ignored; if it is missing, the prerequisite build runs with the given/default `VERSION`. Copies the app only — it does not install or update the helper |
+| `make run` | Open `dist/MagSleep.app`, building it only if it does not exist yet |
 | `make test` | Run `blood test` (Blood core test suites) |
 | `make lint` | Run `blood check` + `blood lint` (also runs in the git pre-commit hook) |
+| `make doctor` | Read-only support diagnostic (no sudo, no admin prompt): app/helper status and hashes, launchd job, socket, config, xattrs, codesign; prints OK/WARN/FAIL per check and exits 1 only on FAIL |
 | `make install-hooks` | Install the git pre-commit hook (`blood check`, `blood lint`, `blood test`, arm64 builds) |
 | `make notarize` | Sign + notarize with a Developer ID cert if present (skips gracefully without one) |
 | `make release VERSION=x.y.z` | **CI-only release driver**: validate changelog, bump version refs, commit, tag `vx.y.z`, push — CI builds + publishes (no local build) |
 | `make clean` | Remove `.build` and `dist` |
 
-The app version is written to the app's `Info.plist`; the **helper revision** (last commit touching helper-affecting code) is written to the helper version file on install. Launching an app whose helper revision differs from the installed helper's triggers an "Update Helper" prompt — so an unchanged helper is not reinstalled on a plain app update.
+The app version is written to the app's `Info.plist`; `CFBundleVersion` is a deterministic 14-digit UTC timestamp (seconds resolution) derived from HEAD's commit timestamp (or `SOURCE_DATE_EPOCH`), and `build-info.json` records the commit as `<sha>-dirty` when the tracked tree has uncommitted changes. The **helper revision** (last commit touching helper-affecting code: `blood/helper`, `blood/core`, `packaging/com.magsleep.helper.plist`, or `scripts/install-helper.sh`) is embedded as `helper-revision.txt`; the install script records it in the helper version file. On launch the app compares **content hashes** of the installed and bundled helper binaries first (a signing-independent Mach-O hash, so identical code hashes equally even across codesign versions) and falls back to comparing the recorded revision only when either binary cannot be read. A mismatch shows the launch prompt and the **Update Helper…** menu item — so an unchanged helper is not reinstalled on a plain app update.
 
 ## Release process
 
 **Releases are CI-only.** Every published DMG is built from scratch on a GitHub Actions runner — never on a maintainer's machine — so a published DMG is provably GitHub-built. To release:
 
-1. Write the released version's `## [x.y.z]` section in `CHANGELOG.md`.
-2. `make release VERSION=x.y.z` — validates the changelog section, bumps the README/Makefile version references, commits `Release vx.y.z`, creates the tag, and pushes branch + tag. That's all that happens locally.
-3. The `.github/workflows/release.yml` workflow (triggered by the tag push) runs tests, builds the DMG + Sparkle ZIP from scratch, VirusTotal-scans the DMG, signs `appcast/appcast.xml` with the Sparkle EdDSA key, **attests the DMG + ZIP** (Sigstore provenance — verify with `gh attestation verify MagSleep-x.y.z.dmg --owner realAbitbol`), publishes the GitHub Release, and commits the signed appcast.
+1. Write the released version's non-empty `## [x.y.z]` section in `CHANGELOG.md` and **commit it** along with every other change. `make release` refuses a dirty working tree (staged, unstaged, or untracked files), so the release must be reproducible from the pushed commit.
+2. `make release VERSION=x.y.z` — checks the tree is clean and the tag does not already exist locally or on `origin`, validates the changelog section, bumps the README/Makefile version references, commits `Release vx.y.z`, creates the tag, and pushes branch + tag. That's all that happens locally.
+3. The `.github/workflows/release.yml` workflow (triggered by the tag push, serialized by a repository-wide `concurrency` group) runs tests, builds the app twice from clean state and compares the payload for reproducibility, checks that the built `CFBundleVersion` is strictly greater than the newest `sparkle:version` in the appcast, builds the DMG + Sparkle ZIP and an SPDX SBOM, VirusTotal-scans the DMG, signs `appcast/appcast.xml` with the Sparkle EdDSA key (seeding the feed from `origin/master`'s appcast so prior entries are kept), **attests the DMG + ZIP + SBOM** (Sigstore provenance — verify with `gh attestation verify MagSleep-x.y.z.dmg --owner realAbitbol`), publishes the GitHub Release, and commits the signed appcast plus the VirusTotal proof. If a release exists but the feed commit failed, a separate repair path re-signs and commits the feed without rebuilding.
 
 The workflow needs two **repo secrets** (`gh secret set`): `VIRUSTOTAL_API_KEY` (VirusTotal scan) and `SPARKLE_EDDSA_KEY` (the 44-char base64 Sparkle EdDSA private key, from the login keychain under service `https://sparkle-project.org`).
 
@@ -233,7 +251,9 @@ Mac goes to sleep  →  helper writes ACLC = 1  →  MagSafe LED off
 Mac wakes up       →  helper writes ACLC = 0  →  macOS controls the LED again
 ```
 
-MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon is fully event-driven: it serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no polling), listens for system power events (`IORegisterForSystemPower`), and reacts to power-source changes (`IOPS`) so **Always Off** stays off even when you plug in or unplug the charger. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once.
+MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`) and power-source changes (`IOPS`) so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check plus a 3-second re-assert watchdog. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once.
+
+**Display-off detection (Sleep Mode):** the LED turns off when the Mac sleeps **or** when the displays sleep. On Apple Silicon the daemon polls the built-in panel's brightness (`IOMobileFramebuffer`, `IOMFBBrightnessLevel`) once per second: zero means displays asleep, nonzero means awake. External display brightness is ignored because external framebuffer shims keep a nonzero `IOMFBBrightnessLevel` registry value during display sleep, so they cannot signal sleep. With the lid closed on an external display (clamshell), the internal panel is off by definition, so the daemon treats the reading as unknown and does not auto-detect external-only display sleep; full system sleep still turns the LED off normally.
 
 | `ACLC` | Meaning |
 |--------|---------|
@@ -246,4 +266,4 @@ MagSafe LED control is undocumented. A macOS or firmware update may change or br
 
 ## Tests
 
-`make test` runs `Tests/MagSleepCoreTests` (XCTest): request → config transitions, config decode/fallback, LED target logic, SMC struct layout, constants/paths, socket protocol round-trips, socket framing and peer authorization, a live socket-server integration test, Mach-O content hashing (thin + fat), and version comparison.
+`make test` runs `blood test` over `blood/core` (41 tests): request → config transitions, config decode/fallback, LED target logic, the pure daemon LED state machine and watchdog self-heal, display-power state parsing and clamshell rules, SMC struct layout, constants/paths, socket protocol round-trips, socket framing and peer authorization, the `HelperConnection` client, live socket-server integration (idle sweep, restart, client cap), bounded subprocess execution, Unix socket helpers, Mach-O content hashing (thin + fat 32/64-bit, big-endian headers, real `lipo` fixture), helper version comparison and content-hash-first lifecycle precedence, and sun-schedule/night-window logic. App/helper are checked with `blood check blood/app`, `blood check blood/helper`, and `blood build ... --target macos-arm64`.

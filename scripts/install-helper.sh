@@ -61,15 +61,19 @@ if ! codesign --verify --deep --strict "$BUNDLE" 2>/dev/null; then
     echo "refusing to install: the MagSleep app bundle failed signature validation (tampered app?)" >&2
     exit 1
 fi
-if [ -s "$RESOURCES/helper-cdhash.txt" ]; then
-    EXPECTED_CDHASH="$(cat "$RESOURCES/helper-cdhash.txt")"
-    SRC_CDHASH="$(codesign -dvvv "$RESOURCES/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p')"
-    if [ -z "$EXPECTED_CDHASH" ] || [ -z "$SRC_CDHASH" ] || [ "$SRC_CDHASH" != "$EXPECTED_CDHASH" ]; then
-        echo "refusing to install: bundled helper binary does not match the app's recorded cdhash (tampered bundle?)" >&2
-        exit 1
-    fi
-else
-    echo "warning: no helper-cdhash.txt in the bundle; skipping the cdhash check" >&2
+if [ ! -s "$RESOURCES/helper-cdhash.txt" ]; then
+    echo "refusing to install: missing or empty helper-cdhash.txt in the bundle (fail-closed cdhash pin)" >&2
+    exit 1
+fi
+EXPECTED_CDHASH="$(tr -d '[:space:]' < "$RESOURCES/helper-cdhash.txt")"
+if ! [[ "$EXPECTED_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
+    echo "refusing to install: malformed helper-cdhash.txt in the bundle (fail-closed cdhash pin)" >&2
+    exit 1
+fi
+SRC_CDHASH="$(codesign -dvvv "$RESOURCES/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
+if [ -z "$SRC_CDHASH" ] || [ "$SRC_CDHASH" != "$EXPECTED_CDHASH" ]; then
+    echo "refusing to install: bundled helper binary does not match the app's recorded cdhash (tampered bundle?)" >&2
+    exit 1
 fi
 
 # Purge any pre-existing job state before installing. An old or half-loaded

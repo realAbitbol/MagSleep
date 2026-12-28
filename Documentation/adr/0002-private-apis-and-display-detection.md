@@ -1,0 +1,101 @@
+# ADR 0002: Undocumented/private APIs and display-off detection
+
+- Status: Accepted
+- Date: 2026-12-28
+
+## Context
+
+MagSleep's job is to turn off the MagSafe charging LED while the Mac sleeps and restore macOS
+control on wake (and, in Always Off / Night Schedule modes, keep it off explicitly). That requires
+interfaces macOS does not document or expose through supported app APIs:
+
+- **MagSafe LED control:** the `ACLC` key in the AppleSMC IOKit interface (`IOConnectCallStructMethod`).
+  Values observed: `0` = macOS control, `1` = off, `3` = green, `4` = amber. Writes require root, so
+  they live in a privileged LaunchDaemon, not the user app.
+- **System sleep/wake:** supported `IORegisterForSystemPower` notifications (including
+  `kIOMessageCanSystemSleep` → `IOAllowPowerChange`) and `IOPSNotificationCreateRunLoopSource` for
+  power-source changes (plug/unplug).
+- **Night schedule:** `corebrightnessdiag sunschedule` (undocumented diagnostic tool, located under
+  `/usr/libexec/` on newer macOS or `/usr/bin/` older) gives sunset/sunrise. When absent, unparseable,
+  or timed out, the daemon falls back to a local 20:00–07:00 window.
+- **Display sleep:** the app's daemon has no GUI session, so NSWorkspace/CGDisplay callbacks are
+  unavailable; the previously used `IODisplayWrangler` IOKit interest notifications
+  (`kIOMessageDeviceWillPowerOff`/`kIOMessageDeviceHasPoweredOn`) were verified on macOS 27.3.1 to
+  never deliver display-power messages (the handler did not fire, so display sleep left the LED on).
+  Other probed avenues (`IODisplayWrangler` dynamic-store keys, powerd/SkyLight) were dead ends.
+- **Live power state:** `State:/IOKit/PowerManagement/CurrentSystemPower` in the dynamic store does
+  not exist on current macOS. `IOPMrootDomain`'s `IOPowerManagement` registry dictionary
+  (`CurrentPowerState` vs `MaxPowerState`) is the source `pmset -g systemstate` uses and is readable
+  from a daemon.
+
+Real-world precedent: SleepWatcher 2.2.1-applesilicon detects display sleep by polling
+`IOMobileFramebuffer` brightness. On Apple Silicon, the built-in panel exposes
+`IOMFBBrightnessLevel` (CFNumber): nonzero when displays are on (e.g. ~10.9M), exactly `0` during
+`pmset displaysleepnow` and idle display sleep, returning to nonzero on wake. External framebuffer
+shims (`external = true`, `dispext0`…) keep nonzero brightness during display sleep, so they cannot
+be used as a sleep signal. `IOPMrootDomain` exposes `AppleClamshellState` (bool); in clamshell with
+an external display the built-in panel is off by definition.
+
+## Decision
+
+Use undocumented/private interfaces only where no supported equivalent exists, isolate their
+parsing/decisions in pure, unit-tested Core types, and degrade gracefully when they are absent.
+
+1. **MagSafe LED:** continue writing `ACLC` via the root helper's `MagSafeLED` API. `0` is always
+   restored before exit/uninstall; failed writes drop and retry the persistent SMC connection.
+2. **Sleep/wake:** use `IORegisterForSystemPower` for system sleep/wake and seed the sleep flag once
+   at startup from the `sleepimage` heuristic. Use `IOPSNotificationCreateRunLoopSource` to
+   re-assert Always Off across charger plug/unplug.
+3. **Watchdog live state:** while it believes the system is asleep, the 3s re-assert timer reads
+   `IOPMrootDomain`'s `IOPowerManagement` (`CurrentPowerState == MaxPowerState` = awake; lower =
+   asleep/not fully awake; missing/invalid = unknown). A positive awake result clears a stale sleep
+   flag (and display-asleep flag) via `DaemonLEDState.healStaleSleep`; unknown never produces a false
+   awake. `SystemPowerState.isAwake(fromPowerManagement:)` holds the pure mapping.
+4. **Display-off detection (primary):** at startup enumerate `IOMobileFramebuffer` services. If an
+   internal panel (`external != true`) exposes `IOMFBBrightnessLevel`, poll every 1 second and let
+   `DisplayPowerState.isDisplayAsleep(framebuffers:clamshellState:)` decide:
+   - any internal brightness `> 0` → displays awake (`false`);
+   - all internal brightness `0` → displays asleep (`true`);
+   - clamshell (`AppleClamshellState == true`) **and** an external framebuffer exists → unknown
+     (`nil`), keep current state (the internal panel is intentionally off; external-only display
+     sleep is not auto-detected; full system sleep still works);
+   - no internal framebuffer or malformed brightness → unknown (`nil`).
+   External framebuffer brightness is ignored. The poll runs while Disabled too, but write dedup
+   keeps SMC traffic at zero; re-enabling uses the tracked state.
+5. **Display-off fallback:** if no internal framebuffer brightness exists at startup, fall back to
+   the legacy `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
+   `deviceHasPoweredOn`) so systems exposing only that path retain prior behavior.
+6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` every 30 minutes through
+   `BoundedProcess` (10s timeout), parse with `SunSchedule`; fall back to a local 20:00–07:00 night
+   window on absence/parse failure/timeout. The 3s re-assert timer converges across the night
+   boundary.
+7. **Diagnostics:** expose a read-only `magsleep-helper --status` JSON snapshot and `make doctor`
+   (`scripts/doctor.sh`, no sudo) so support can inspect installed/bundled helper hashes/revisions,
+   socket/launchd state, config, xattrs, and codesign without privileged writes.
+
+## Privacy and security posture
+
+- No telemetry and no network activity beyond Sparkle's update check (and user-initiated links);
+  display/power enumeration, sun-schedule parsing, and SMC traffic stay local.
+- The privileged daemon's only socket is `/var/run/magsleep.sock` (mode 0666, root-owned); every
+  request is authorized by `getpeereid` against the console user and fails closed when the console
+  user cannot be determined. The status one-shot (`--status`) and doctor are read-only and never
+  touch the SMC, config, or socket.
+- Reading registry properties and polling framebuffer brightness requires no additional entitlement;
+  writing `ACLC` requires root and is confined to the small privileged helper, invoked via a bundled
+  script with `do shell script … with administrator privileges` after signature + cdhash pin checks
+  (see ADR 0001 and SECURITY.md).
+- Private APIs can change or disappear in any macOS or firmware update. The code therefore treats
+  missing services/properties as unknown/fallback rather than failing the daemon, bounds every
+  private subprocess, and keeps decisions unit-tested (`DisplayPowerStateTests`,
+  `DaemonLEDStateTests`, `SunScheduleTests`, `DayNightTests`). If `ACLC` or the display signal
+  changes, the consequence is degraded LED/display handling, not a privilege or data exposure.
+
+## References
+
+- `blood/helper/power.blood` (`PowerDaemon`, display polling/fallback,
+  `--status`, watchdog heal)
+- `blood/core/display_power_state.blood`, `daemon_led_state.blood`, `sun_schedule.blood`,
+  `smc.blood`
+- `blood/core/state_tests.blood`, `sun_schedule_tests.blood`
+- `scripts/doctor.sh`, `Makefile` (`doctor`)

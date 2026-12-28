@@ -12,7 +12,21 @@
 # The workflow does everything else. The local `make release` never builds or
 # publishes — a locally built DMG can never reach users.
 #
-# The skip guard at the top means a tag that already has a release is a no-op.
+# Job layout (least privilege; no secret or write-scoped token ever reaches
+# build/test code):
+#   gate          — validate tag + decide build / skip / repair (contents: read)
+#   build         — tests, two clean builds + payload comparison, DMG, ZIP and
+#                   SPDX SBOM (contents: read, credential-free checkout, no secrets)
+#   scan          — VirusTotal scan (only VIRUSTOTAL_API_KEY in its step env)
+#   attest        — Sigstore provenance for DMG, ZIP and SBOM (OIDC/attestations)
+#   sign          — Sparkle appcast signing (only SPARKLE_EDDSA_KEY in its step)
+#   publish       — GitHub Release + appcast/VT proof commit (contents: write)
+#   repair-tools / repair-sign / repair-commit — feed repair when a release
+#                   already exists but master's feed is stale (no rebuild/publish)
+#
+# The gate sets `proceed=false` for both the skip and repair outcomes, so no
+# build/attest/sign/publish job can run when a release already exists, and the
+# feed commit only runs after this run actually created the release.
 
 name: Release
 
@@ -21,102 +35,101 @@ on:
     tags:
       - 'v*'
 
-permissions:
-  contents: write # gh release create + the appcast commit back to master
-  id-token: write # Sigstore OIDC for build attestation (actions/attest)
-  attestations: write # persist the build provenance attestation
+# Default deny; each job requests only the permissions it needs.
+permissions: {}
+
+# Serialize all Release runs so two runs can never publish/repair the appcast
+# concurrently (the second waits and re-evaluates the gate on the fresh feed).
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    # Pinned (not macos-latest) so the build environment is stable release to
-    # release. Note this does NOT make the bytes reproducible: build-app.sh
-    # stamps a wall-clock BUILD_NUMBER into Info.plist and build-info.json, so
-    # two builds of one commit differ. Provenance comes from the Sigstore
-    # attestation below, not from byte-identical rebuilds.
+  gate:
     runs-on: macos-15
+    permissions:
+      contents: read
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+      repair: ${{ steps.gate.outputs.repair }}
+      version: ${{ steps.version.outputs.version }}
     steps:
-      # Secrets are deliberately scoped per step rather than set at job level:
-      # job-level env is inherited by EVERY step, including `swift test` and
-      # `swift build`, which execute repository code and third-party build
-      # tooling. SPARKLE_EDDSA_KEY is the app's update-trust anchor, so it is
-      # exposed only to the steps that actually sign with it.
-      #
-      # Full history: the appcast commit later lands on top of master.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-
       - name: Resolve version from tag
         id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${REF_NAME#v}"
           # Strict X.Y.Z only — pre-release suffixes (v1.2.10-beta) are not
-          # released, and the validated value is later interpolated unquoted
-          # into shell, so it must be digits-and-dots only.
+          # released, and the validated value is used in paths and commands.
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "error: tag must be vX.Y.Z (got ${GITHUB_REF_NAME})" >&2
+            echo "error: tag must be vX.Y.Z (got ${REF_NAME})" >&2
             exit 1
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
 
       # Skip the whole build when this tag's release already exists (avoids a
       # second EdDSA signature over different ZIP bytes, which Sparkle would
       # reject) — EXCEPT: if the release exists but master's feed doesn't
       # advertise it (a prior run failed mid-commit), repair the feed from the
-      # published ZIP without rebuilding.
-      - name: Skip or repair feed if release already exists
-        # gh needs GH_TOKEN (Actions does not export it automatically); the
-        # repair path re-signs the feed, so it needs the signing key too.
+      # published ZIP without rebuilding. `proceed=false` guarantees the skip
+      # and repair paths stop all build/publish jobs via their `needs`/`if`.
+      - name: Decide build / repair / skip
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           TAG="v$VERSION"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
+          PROCEED=false
+          REPAIR=false
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $TAG does not exist yet — proceeding with the build"
-            exit 0
-          fi
-          # origin/master is already current (fetch-depth 0 checkout; the
-          # local flow pushes the branch before the tag); refresh it anyway.
-          git fetch origin >/dev/null
-          if git show origin/master:appcast/appcast.xml 2>/dev/null | grep -q "$TAG"; then
-            echo "release $TAG + feed already current — skipping"
-            exit 0
-          fi
-          echo "release $TAG exists but the feed is stale — repairing (no rebuild)"
-          # The Sparkle artifact (generate_appcast) is materialized by the
-          # SwiftPM build; a fresh runner needs one before it can sign.
-          if [ ! -x ".build/artifacts/sparkle/Sparkle/bin/generate_appcast" ]; then
-            swift build -c release --arch arm64 >/dev/null
-          fi
-          REPAIR="$PWD/appcast-repair"
-          rm -rf "$REPAIR"
-          mkdir -p "$REPAIR"
-          gh release download "$TAG" --repo realAbitbol/MagSleep \
-            --pattern "MagSleep-$VERSION.zip" --dir "$REPAIR" >/dev/null
-          awk -v hdr="## [$VERSION]" '
-              index($0, hdr) == 1 { in_section = 1; next }
-              in_section && substr($0, 1, 3) == "## " { exit }
-              in_section
-          ' CHANGELOG.md > "$REPAIR/MagSleep-$VERSION.md" || true
-          git checkout -B master origin/master
-          cp appcast/appcast.xml "$REPAIR/appcast.xml" 2>/dev/null || true
-          ./scripts/sign-appcast.sh "$VERSION" "$REPAIR"
-          cp "$REPAIR/appcast.xml" appcast/appcast.xml
-          git config user.name "MagSleep Release Bot"
-          git config user.email "magsleep[bot]@users.noreply.github.com"
-          git add appcast/appcast.xml
-          if ! git diff --cached --quiet; then
-            git commit -m "Repair Sparkle appcast for v$VERSION"
-            git push origin master
+            PROCEED=true
           else
-            echo "appcast already current after repair"
+            APPCAST_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/magsleep-appcast.XXXXXX")"
+            # Match this release's exact enclosure asset URL (an unanchored
+            # "$TAG" search would match v1.3.10 for v1.3.1 or release-note text).
+            if gh api -H "Accept: application/vnd.github.raw" \
+                "repos/$GITHUB_REPOSITORY/contents/appcast/appcast.xml?ref=master" \
+                > "$APPCAST_FILE" 2>/dev/null \
+                && grep -Fq "releases/download/$TAG/MagSleep-$VERSION.zip" "$APPCAST_FILE"; then
+              echo "release $TAG + feed already current — skipping"
+            else
+              echo "release $TAG exists but the feed is stale — repairing (no rebuild)"
+              REPAIR=true
+            fi
+            rm -f "$APPCAST_FILE"
           fi
-          exit 0
+          printf 'proceed=%s\nrepair=%s\n' "$PROCEED" "$REPAIR" >> "$GITHUB_OUTPUT"
 
-      - name: Show Swift toolchain
-        run: swift --version
+  build:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
+    # Pinned runner (not macos-latest) so the toolchain/linker are stable, and
+    # build-app.sh derives CFBundleVersion + build-info from the commit only,
+    # so the .app payload is reproducible for a given commit + runner. The
+    # DMG/ZIP container timestamps are outside that reproducibility claim;
+    # provenance is also anchored by the Sigstore attestation job.
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      # Read-only token; never persisted into .git/config, and no secrets are
+      # present in this job — `blood test`/`blood build` execute repo code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Blood 0.0.25
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version | grep -q '0\.0\.25'
 
       - name: Show Blood toolchain
         run: |
@@ -129,50 +142,320 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           blood test
 
-      - name: Build app bundle
-        run: scripts/build-app.sh "${{ steps.version.outputs.version }}"
+      # Verify the approved reproducibility claim on the .app payload only:
+      # two clean builds of this commit must yield the same files, symlinks,
+      # modes and content hashes. The second build is the one packaged/shipped.
+      - name: Build app twice from clean state and verify reproducible payload
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          manifest() {
+            (
+              cd dist
+              find MagSleep.app -print | LC_ALL=C sort | while IFS= read -r p; do
+                if [ -L "$p" ]; then
+                  printf 'L %s -> %s\n' "$p" "$(readlink "$p")"
+                elif [ -d "$p" ]; then
+                  printf 'D %s\n' "$p"
+                elif [ -f "$p" ]; then
+                  printf 'F %s %s %s\n' "$p" "$(stat -f '%Lp' "$p")" "$(shasum -a 256 "$p" | awk '{print $1}')"
+                fi
+              done
+            )
+          }
+          scripts/build-app.sh "$VERSION"
+          manifest > "$RUNNER_TEMP/app-payload-1.txt"
+          rm -rf dist .build
+          scripts/build-app.sh "$VERSION"
+          manifest > "$RUNNER_TEMP/app-payload-2.txt"
+          if ! diff -u "$RUNNER_TEMP/app-payload-1.txt" "$RUNNER_TEMP/app-payload-2.txt"; then
+            echo "error: dist/MagSleep.app payload differs between two clean builds" >&2
+            exit 1
+          fi
+          echo "reproducible .app payload: two clean builds matched (commit $(git rev-parse --short HEAD))"
+
+      # CFBundleVersion is commit-time-derived; refuse to ship unless it is
+      # strictly newer than every sparkle:version already in the tag's appcast
+      # (the prior published feed). The 14-digit stamp compares numerically.
+      - name: Verify CFBundleVersion advances past the appcast
+        run: |
+          set -euo pipefail
+          BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/MagSleep.app/Contents/Info.plist)"
+          if ! [[ "$BUILT" =~ ^[0-9]+$ ]]; then
+            echo "error: built CFBundleVersion '$BUILT' is not numeric" >&2
+            exit 1
+          fi
+          PREV="$(python3 - <<'PY'
+          import re, sys
+          try:
+              data = open("appcast/appcast.xml", encoding="utf-8").read()
+          except FileNotFoundError:
+              print("")
+              sys.exit(0)
+          versions = [int(v) for v in re.findall(r"<sparkle:version>\s*([0-9]+)\s*</sparkle:version>", data)]
+          print(max(versions) if versions else "")
+          PY
+          )"
+          if [ -n "$PREV" ] && [ "$BUILT" -le "$PREV" ]; then
+            echo "error: built CFBundleVersion $BUILT is not strictly greater than the newest appcast sparkle:version $PREV" >&2
+            exit 1
+          fi
+          echo "CFBundleVersion $BUILT advances past the appcast (newest was ${PREV:-none})"
 
       - name: Build DMG
-        run: scripts/build-dmg.sh "${{ steps.version.outputs.version }}"
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: scripts/build-dmg.sh "$VERSION"
 
       # The ZIP is the Sparkle update archive (see scripts/release.sh).
       - name: Create Sparkle ZIP
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           ditto -c -k --sequesterRsrc --keepParent dist/MagSleep.app "dist/MagSleep-$VERSION.zip"
 
-      # Bind the DMG + ZIP to this exact workflow run with a Sigstore-signed
-      # SLSA provenance attestation — anyone can verify "built by GitHub, not
-      # locally" with: gh attestation verify MagSleep-X.Y.Z.dmg --owner
-      # realAbitbol. The attestations show on the release page once the
-      # artifacts are uploaded.
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+      # SBOM of the shipped app bundle, produced after the build. No token is
+      # passed to the action (upload/release-asset features disabled); the
+      # artifact is uploaded explicitly below, attested, and attached to the
+      # release by the publish job.
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          subject-path: |
-            dist/MagSleep-${{ steps.version.outputs.version }}.dmg
-            dist/MagSleep-${{ steps.version.outputs.version }}.zip
+          path: dist/MagSleep.app
+          format: spdx-json
+          output-file: dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
+          github-token: ""
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
 
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifacts
+          path: |
+            dist/MagSleep-${{ needs.gate.outputs.version }}.dmg
+            dist/MagSleep-${{ needs.gate.outputs.version }}.zip
+            dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
+          if-no-files-found: error
+          retention-days: 1
+
+      # The signing job runs no build code; it consumes this Sparkle tool.
+      - name: Upload Sparkle signing tool
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sparkle-tools
+          path: .build/sparkle/bin/generate_appcast
+          if-no-files-found: error
+          retention-days: 1
+
+  scan:
+    needs: [gate, build]
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.vt.outputs.status }}
+      verdict: ${{ steps.vt.outputs.verdict }}
+      permalink: ${{ steps.vt.outputs.permalink }}
+      badge: ${{ steps.vt.outputs.badge }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      # Only the VirusTotal key is exposed, and only to the scanner step. The
+      # scanner sanitizes its own output; the step additionally validates every
+      # field before writing it to GITHUB_OUTPUT so later steps never consume
+      # untrusted API text as shell/markdown.
       - name: VirusTotal scan
         id: vt
         env:
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          scripts/virustotal-scan.sh "dist/MagSleep-$VERSION.dmg" | tee vt.out
-          echo "status=$(sed -n 's/^status=//p' vt.out | head -1)" >> "$GITHUB_OUTPUT"
-          echo "verdict=$(sed -n 's/^verdict=//p' vt.out | head -1)" >> "$GITHUB_OUTPUT"
-          echo "permalink=$(sed -n 's/^permalink=//p' vt.out | head -1)" >> "$GITHUB_OUTPUT"
-          # Only present when the verdict is "completed" (the README badge).
-          echo "badge=$(sed -n 's/^badge=//p' vt.out | head -1)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          DMG="dist/MagSleep-$VERSION.dmg"
+          scripts/virustotal-scan.sh "$DMG" | tee vt.out
+
+          field() {
+            awk -F= -v key="$1" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' vt.out | tr -d '\r'
+          }
+          STATUS="$(field status)"
+          VERDICT="$(field verdict)"
+          BADGE="$(field badge)"
+          PERMALINK="$(field permalink)"
+
+          case "$STATUS" in
+            completed|submitted|skipped|failed) ;;
+            *) STATUS="failed" ;;
+          esac
+
+          LOCAL_SHA="$(shasum -a 256 "$DMG" | awk '{print $1}')"
+          if ! [[ "$LOCAL_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "error: could not hash $DMG" >&2
+            exit 1
+          fi
+          LOCAL_PERMALINK="https://www.virustotal.com/gui/file/$LOCAL_SHA/detection"
+          if [ "$PERMALINK" != "$LOCAL_PERMALINK" ]; then
+            PERMALINK="$LOCAL_PERMALINK"
+          fi
+
+          if [ "$STATUS" = "completed" ]; then
+            if ! [[ "$VERDICT" =~ ^[0-9]+\ malicious\ /\ [0-9]+\ engines$ ]] \
+               || ! [[ "$BADGE" =~ ^[A-Za-z0-9%._~-]+$ ]]; then
+              STATUS="failed"
+            fi
+          fi
+          if [ "$STATUS" != "completed" ]; then
+            VERDICT=""
+            BADGE=""
+          fi
+
+          printf 'status=%s\n' "$STATUS" >> "$GITHUB_OUTPUT"
+          printf 'verdict=%s\n' "$VERDICT" >> "$GITHUB_OUTPUT"
+          printf 'badge=%s\n' "$BADGE" >> "$GITHUB_OUTPUT"
+          printf 'permalink=%s\n' "$PERMALINK" >> "$GITHUB_OUTPUT"
+
+  attest:
+    needs: [gate, build]
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read
+      id-token: write # Sigstore OIDC for build attestation
+      attestations: write # persist the build provenance attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      # Bind the DMG + ZIP + SBOM to this exact workflow run with a
+      # Sigstore-signed SLSA provenance attestation — anyone can verify "built
+      # by GitHub, not locally" with:
+      #   gh attestation verify MagSleep-X.Y.Z.dmg --owner realAbitbol
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            dist/MagSleep-${{ needs.gate.outputs.version }}.dmg
+            dist/MagSleep-${{ needs.gate.outputs.version }}.zip
+            dist/MagSleep-${{ needs.gate.outputs.version }}.spdx.json
+
+  sign:
+    needs: [gate, build]
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read # no write token in the signing job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sparkle-tools
+          path: .build/sparkle/bin
+      - name: Install Blood 0.0.25
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version | grep -q '0\.0\.25'
+
+      # Sign the appcast with the SPARKLE_EDDSA_KEY secret (piped via
+      # --ed-key-file - so the key never lands in a file or the process list),
+      # seeded from the committed appcast so prior entries are kept. Shared
+      # signing logic + guards (URL rewrite, EdDSA-signature assertion) live
+      # in scripts/sign-appcast.sh. This is the only step that sees the key.
+      - name: Sign Sparkle appcast
+        env:
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x .build/sparkle/bin/generate_appcast
+          ROOT="$(pwd -P)"
+          STAGE="$ROOT/appcast-staging"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp "dist/MagSleep-$VERSION.zip" "$STAGE/"
+          # Seed from master's current appcast (not the tag checkout's possibly
+          # stale copy). Fail closed if master's feed cannot be fetched/read so
+          # prior entries can never be silently dropped.
+          if ! git fetch origin "+refs/heads/master:refs/remotes/origin/master"; then
+            echo "error: could not fetch master to seed the appcast" >&2
+            exit 1
+          fi
+          if ! git show origin/master:appcast/appcast.xml > "$STAGE/appcast.xml"; then
+            echo "error: could not read master's appcast/appcast.xml" >&2
+            exit 1
+          fi
+          # Same release-notes file name convention as scripts/release.sh.
+          awk -v hdr="## [$VERSION]" '
+              index($0, hdr) == 1 { in_section = 1; next }
+              in_section && substr($0, 1, 3) == "## " { exit }
+              in_section
+          ' CHANGELOG.md > "$STAGE/MagSleep-$VERSION.md"
+          ./scripts/sign-appcast.sh "$VERSION" "$STAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-appcast
+          path: appcast-staging/appcast.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [gate, build, scan, attest, sign]
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: write # gh release create + pushing the appcast commit
+    steps:
+      # Credential-free checkout: no persisted GITHUB_TOKEN in .git/config;
+      # pushes authenticate explicitly via GH_TOKEN + askpass below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-appcast
+          path: appcast-staging
 
       # Release body = the CHANGELOG section for this version + the VirusTotal
       # proof. Fails the job (before anything is published) if the CHANGELOG
       # section is missing — same guard + extraction as scripts/release.sh.
+      # VirusTotal outputs arrive via env and are re-validated before being
+      # formatted into Markdown.
       - name: Build release notes
         id: notes
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          VT_STATUS: ${{ needs.scan.outputs.status }}
+          VT_VERDICT: ${{ needs.scan.outputs.verdict }}
+          VT_PERMALINK: ${{ needs.scan.outputs.permalink }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           NOTES="$(awk -v hdr="## [$VERSION]" '
               index($0, hdr) == 1 { in_section = 1; next }
               in_section && substr($0, 1, 3) == "## " { exit }
@@ -185,93 +468,254 @@ jobs:
           printf '%s\n' "$NOTES" > notes.md
           {
             echo ""
-            if [ "${{ steps.vt.outputs.status }}" = "completed" ]; then
-              echo "- VirusTotal scan of the DMG: [${{ steps.vt.outputs.verdict }}](${{ steps.vt.outputs.permalink }})"
-            elif [ "${{ steps.vt.outputs.status }}" = "submitted" ]; then
-              echo "- VirusTotal: submitted — [results pending](${{ steps.vt.outputs.permalink }})"
-            elif [ "${{ steps.vt.outputs.status }}" = "skipped" ]; then
-              echo "- VirusTotal: scan skipped"
-            else
-              echo "- VirusTotal: scan failed"
-            fi
+            case "${VT_STATUS:-}" in
+              completed)
+                if [[ "${VT_VERDICT:-}" =~ ^[0-9]+\ malicious\ /\ [0-9]+\ engines$ ]] \
+                   && [[ "${VT_PERMALINK:-}" =~ ^https://www\.virustotal\.com/gui/file/[0-9a-f]{64}/detection$ ]]; then
+                  printf -- '- VirusTotal scan of the DMG: [%s](%s)\n' "$VT_VERDICT" "$VT_PERMALINK"
+                else
+                  printf -- '- VirusTotal: scan failed\n'
+                fi
+                ;;
+              submitted)
+                if [[ "${VT_PERMALINK:-}" =~ ^https://www\.virustotal\.com/gui/file/[0-9a-f]{64}/detection$ ]]; then
+                  printf -- '- VirusTotal: submitted — [results pending](%s)\n' "$VT_PERMALINK"
+                else
+                  printf -- '- VirusTotal: submitted — results pending\n'
+                fi
+                ;;
+              skipped)
+                printf -- '- VirusTotal: scan skipped\n'
+                ;;
+              *)
+                printf -- '- VirusTotal: scan failed\n'
+                ;;
+            esac
           } >> notes.md
 
-      # Sign the appcast with the SPARKLE_EDDSA_KEY secret (piped via
-      # --ed-key-file - so the key never lands in a file or the process list),
-      # seeded from the committed appcast so prior entries are kept. Shared
-      # signing logic + guards (URL rewrite, EdDSA-signature assertion) live
-      # in scripts/sign-appcast.sh.
-      - name: Sign Sparkle appcast
-        env:
-          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
-        run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          ROOT="$(pwd -P)"
-          STAGE="$ROOT/appcast-staging"
-          rm -rf "$STAGE"
-          mkdir -p "$STAGE"
-          cp "dist/MagSleep-$VERSION.zip" "$STAGE/"
-          if [ -f appcast/appcast.xml ]; then
-            cp appcast/appcast.xml "$STAGE/appcast.xml"
-          fi
-          # Same release-notes file name convention as scripts/release.sh.
-          awk -v hdr="## [$VERSION]" '
-              index($0, hdr) == 1 { in_section = 1; next }
-              in_section && substr($0, 1, 3) == "## " { exit }
-              in_section
-          ' CHANGELOG.md > "$STAGE/MagSleep-$VERSION.md"
-          ./scripts/sign-appcast.sh "$VERSION" "$STAGE"
-
       - name: Publish GitHub Release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           TAG="v$VERSION"
-          # Belt-and-suspenders (the early skip step already guards this):
-          # never clobber a release the local `make release` created while
-          # this job was building.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "release $TAG already exists — skipping"
-            exit 0
+          # Belt-and-suspenders (the gate already guards this): never clobber a
+          # release that appeared while this job was building, and never let
+          # the feed commit run unless this run created the release.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "error: release $TAG appeared while this run was in progress — failing so a rerun takes the repair path (feed left stale)" >&2
+            exit 1
           fi
           gh release create "$TAG" \
-            "dist/MagSleep-$VERSION.dmg" "dist/MagSleep-$VERSION.zip" \
+            "dist/MagSleep-$VERSION.dmg" \
+            "dist/MagSleep-$VERSION.zip" \
+            "dist/MagSleep-$VERSION.spdx.json" \
+            --repo "$GITHUB_REPOSITORY" \
             --title "MagSleep $VERSION" \
             --notes-file notes.md
+          printf 'created=true\n' >> "$GITHUB_OUTPUT"
 
       # Committed AFTER the release exists, so master never advertises a
       # release asset that isn't live yet (a publish failure leaves the feed
       # untouched). Also publishes the VirusTotal proof: the README badge
       # (between the VT_BADGE markers) and the CHANGELOG proof line — the old
       # release.sh did this locally; now CI does it. GITHUB_TOKEN pushes do not
-      # re-trigger workflows.
-      - name: Commit appcast + VirusTotal proof to master
+      # re-trigger workflows. Runs only when this run created the release.
+      # Stage the feed + proof WITHOUT the write token in the step environment.
+      - name: Apply appcast + VirusTotal proof to master workspace
+        if: steps.publish.outputs.created == 'true'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          VT_STATUS: ${{ needs.scan.outputs.status }}
+          VT_VERDICT: ${{ needs.scan.outputs.verdict }}
+          VT_BADGE: ${{ needs.scan.outputs.badge }}
+          VT_PERMALINK: ${{ needs.scan.outputs.permalink }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          git config user.name "MagSleep Release Bot"
-          git config user.email "magsleep[bot]@users.noreply.github.com"
+          set -euo pipefail
+          LABEL="scan failed"
+          BADGE=""
+          PERMALINK=""
+          if [[ "${VT_PERMALINK:-}" =~ ^https://www\.virustotal\.com/gui/file/[0-9a-f]{64}/detection$ ]]; then
+            PERMALINK="$VT_PERMALINK"
+          fi
+          case "${VT_STATUS:-}" in
+            completed)
+              if [[ "${VT_VERDICT:-}" =~ ^[0-9]+\ malicious\ /\ [0-9]+\ engines$ ]] \
+                 && [[ "${VT_BADGE:-}" =~ ^[A-Za-z0-9%._~-]+$ ]] \
+                 && [ -n "$PERMALINK" ]; then
+                LABEL="$VT_VERDICT"
+                BADGE="$VT_BADGE"
+              fi
+              ;;
+            submitted)
+              LABEL="submitted — results pending"
+              ;;
+            skipped)
+              LABEL="scan skipped"
+              ;;
+          esac
+          git fetch origin "+refs/heads/master:refs/remotes/origin/master"
           git checkout -B master origin/master
           cp appcast-staging/appcast.xml appcast/appcast.xml
+          python3 scripts/apply-vt-proof.py "$VERSION" "$BADGE" "$LABEL" "$PERMALINK"
 
-          if [ "${{ steps.vt.outputs.status }}" = "completed" ]; then
-            VT_LABEL="${{ steps.vt.outputs.verdict }}"
-          elif [ "${{ steps.vt.outputs.status }}" = "submitted" ]; then
-            VT_LABEL="submitted — results pending"
-          elif [ "${{ steps.vt.outputs.status }}" = "skipped" ]; then
-            VT_LABEL="scan skipped"
-          else
-            VT_LABEL="scan failed"
-          fi
-          # Same logic the old release.sh ran locally, extracted to a testable
-          # script (idempotent: the CHANGELOG line is not duplicated on re-runs).
-          python3 scripts/apply-vt-proof.py \
-            "$VERSION" "${{ steps.vt.outputs.badge }}" "$VT_LABEL" "${{ steps.vt.outputs.permalink }}"
-
+      # Only the commit/push step receives the write token.
+      - name: Commit and push appcast + VirusTotal proof to master
+        if: steps.publish.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "MagSleep Release Bot"
+          git config user.email "magsleep[bot]@users.noreply.github.com"
           git add appcast/appcast.xml README.md CHANGELOG.md
-          if ! git diff --cached --quiet; then
-            git commit -m "Update appcast and VirusTotal proof for v$VERSION"
-            git push origin master
-          else
+          if git diff --cached --quiet; then
             echo "no changes to commit — appcast + proof already current"
+            exit 0
           fi
+          git commit -m "Update appcast and VirusTotal proof for v$VERSION"
+          ASKPASS="$(mktemp "${RUNNER_TEMP:-/tmp}/magsleep-askpass.XXXXXX")"
+          trap 'rm -f "$ASKPASS"' EXIT
+          cat > "$ASKPASS" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            Username*) printf '%s\n' "x-access-token" ;;
+            Password*) printf '%s\n' "$GH_TOKEN" ;;
+          esac
+          SH
+          chmod 700 "$ASKPASS"
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS" git push origin master
+
+  # Repair path (release exists, master's feed is stale): materialize the
+  # Sparkle tool in a read-only job with no secrets, sign in a read-only job
+  # that sees only SPARKLE_EDDSA_KEY, then commit/push in a write job with no key.
+  repair-tools:
+    needs: gate
+    if: needs.gate.outputs.repair == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Materialize Sparkle generate_appcast (no secrets)
+        run: scripts/fetch-sparkle.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sparkle-repair-tools
+          path: .build/sparkle/bin/generate_appcast
+          if-no-files-found: error
+          retention-days: 1
+
+  repair-sign:
+    needs: [gate, repair-tools]
+    if: needs.gate.outputs.repair == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sparkle-repair-tools
+          path: .build/sparkle/bin
+      - name: Install Blood 0.0.25
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version | grep -q '0\.0\.25'
+      - name: Stage repair artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          REPAIR="$PWD/appcast-repair"
+          rm -rf "$REPAIR"
+          mkdir -p "$REPAIR"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "MagSleep-$VERSION.zip" --dir "$REPAIR" >/dev/null
+          awk -v hdr="## [$VERSION]" '
+              index($0, hdr) == 1 { in_section = 1; next }
+              in_section && substr($0, 1, 3) == "## " { exit }
+              in_section
+          ' CHANGELOG.md > "$REPAIR/MagSleep-$VERSION.md" || true
+          # Seed from master's committed appcast (the stale feed), not the tag's;
+          # fail closed rather than starting a fresh feed missing prior entries.
+          if ! git fetch origin "+refs/heads/master:refs/remotes/origin/master"; then
+            echo "error: could not fetch master to seed the repaired appcast" >&2
+            exit 1
+          fi
+          if ! git show origin/master:appcast/appcast.xml > "$REPAIR/appcast.xml"; then
+            echo "error: could not read master's appcast/appcast.xml" >&2
+            exit 1
+          fi
+      - name: Sign repaired appcast
+        env:
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x .build/sparkle/bin/generate_appcast
+          ./scripts/sign-appcast.sh "$VERSION" "$PWD/appcast-repair"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repaired-appcast
+          path: appcast-repair/appcast.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  repair-commit:
+    needs: [gate, repair-sign]
+    if: needs.gate.outputs.repair == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: repaired-appcast
+          path: appcast-repair
+      - name: Commit repaired appcast to master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "MagSleep Release Bot"
+          git config user.email "magsleep[bot]@users.noreply.github.com"
+          git fetch origin "+refs/heads/master:refs/remotes/origin/master"
+          git checkout -B master origin/master
+          cp appcast-repair/appcast.xml appcast/appcast.xml
+          git add appcast/appcast.xml
+          if git diff --cached --quiet; then
+            echo "appcast already current after repair"
+            exit 0
+          fi
+          git commit -m "Repair Sparkle appcast for v$VERSION"
+          ASKPASS="$(mktemp "${RUNNER_TEMP:-/tmp}/magsleep-askpass.XXXXXX")"
+          trap 'rm -f "$ASKPASS"' EXIT
+          cat > "$ASKPASS" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            Username*) printf '%s\n' "x-access-token" ;;
+            Password*) printf '%s\n' "$GH_TOKEN" ;;
+          esac
+          SH
+          chmod 700 "$ASKPASS"
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS" git push origin master

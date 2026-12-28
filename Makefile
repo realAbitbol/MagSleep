@@ -2,7 +2,7 @@ VERSION ?= 1.3.8
 
 APP = dist/MagSleep.app
 
-.PHONY: app dmg install run clean test notarize release lint install-hooks
+.PHONY: app dmg install run clean test notarize release lint install-hooks doctor
 
 app:
 	scripts/build-app.sh $(VERSION)
@@ -10,9 +10,10 @@ app:
 dmg: app
 	scripts/build-dmg.sh $(VERSION)
 
-# install and run reuse the existing dist/MagSleep.app; they do NOT rebuild it,
-# so the version produced by `make app VERSION=x` is never silently overwritten
-# by the default VERSION. Run `make app VERSION=x` first to build a version.
+# install and run reuse an existing dist/MagSleep.app and do NOT rebuild it, so
+# the version produced by `make app VERSION=x` is never silently overwritten by
+# the default VERSION. If dist/MagSleep.app is missing, the $(APP) prerequisite
+# builds it with the given/default VERSION. Run `make app VERSION=x` first.
 install: $(APP)
 	rm -rf /Applications/MagSleep.app
 	cp -R $(APP) /Applications/MagSleep.app
@@ -30,6 +31,11 @@ clean:
 
 test:
 	blood test
+
+# Read-only local diagnostic (no sudo, no admin prompts): app/helper hashes and
+# revisions, launchd state, socket, config, xattrs, codesign. Exits 1 on FAIL.
+doctor:
+	scripts/doctor.sh
 
 # Blood check + lint (the same checks the pre-commit hook runs).
 lint:

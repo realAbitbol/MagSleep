@@ -5,3 +5,5 @@ dist/
 .vscode/
 docs/
 .cortexkit/
+__pycache__/
+*.pyc

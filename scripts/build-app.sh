@@ -7,13 +7,36 @@ trap 'echo "" >&2
 
 cd "$(dirname "$0")/.."
 VERSION="${1:-1.0.0}"
-# Timestamp-derived: unique per build, and monotonically increasing for Sparkle.
-# It also guarantees two builds of the same commit differ byte-for-byte, so the
-# release artifacts are NOT reproducible — provenance is established by the
-# Sigstore attestation in .github/workflows/release.yml, not by rebuilding.
-BUILD_NUMBER="$(date +%Y%m%d%H%M)"
+export PATH="$HOME/.blood/bin:$PATH"
+
+if ! command -v blood >/dev/null 2>&1; then
+    echo "error: blood is not on PATH (expected Blood 0.0.25)" >&2
+    exit 1
+fi
+if ! blood --version 2>&1 | grep -q '0\.0\.25'; then
+    echo "error: Blood 0.0.25 is required (found: $(blood --version 2>&1 | head -1))" >&2
+    exit 1
+fi
+
+# Deterministic, commit-derived CFBundleVersion (see historical notes in
+# Makefile/CHANGELOG): 14-digit UTC stamp of HEAD's commit time.
+BUILD_EPOCH="$(git show -s --format=%ct HEAD 2>/dev/null || true)"
+if [ -z "$BUILD_EPOCH" ]; then
+    BUILD_EPOCH="${SOURCE_DATE_EPOCH:-}"
+fi
+if ! [[ "$BUILD_EPOCH" =~ ^[0-9]+$ ]]; then
+    echo "error: cannot derive a deterministic CFBundleVersion (no git commit timestamp and SOURCE_DATE_EPOCH is unset)" >&2
+    exit 1
+fi
+BUILD_NUMBER="$(TZ=UTC date -r "$BUILD_EPOCH" +%Y%m%d%H%M%S)"
 DIST="dist"
 APP="$DIST/MagSleep.app"
+
+DIRTY_SUFFIX=""
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    && [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null || true)" ]; then
+    DIRTY_SUFFIX="-dirty"
+fi
 
 if ! xcode-select -p >/dev/null 2>&1; then
     echo "Xcode Command Line Tools are missing. Install them with:" >&2
@@ -44,30 +67,22 @@ if [ -z "$HELPER_REV" ]; then
 fi
 printf '%s' "$HELPER_REV" > "$APP/Contents/Resources/helper-revision.txt"
 
-# Build provenance: who built this app. In CI this records the GitHub Actions
-# run URL + commit, so a published DMG can be traced back to the exact workflow
-# run that produced it (the "built by GitHub, not locally" proof). Written
-# before codesign so the Resources seal covers it. A local build is labeled
-# "local" — deliberately distinct from a CI build.
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
     BUILDER="github-actions"
-    RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-unknown}/actions/runs/${GITHUB_RUN_ID:-unknown}"
     BUILD_SHA="${GITHUB_SHA:-unknown}"
-    BUILD_REF="${GITHUB_REF_NAME:-}"
 else
     BUILDER="local"
-    RUN_URL=""
-    BUILD_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-    BUILD_REF=""
+    BUILD_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+fi
+if [ -n "$DIRTY_SUFFIX" ] && [ "$BUILD_SHA" != "unknown" ]; then
+    BUILD_SHA="${BUILD_SHA}${DIRTY_SUFFIX}"
 fi
 cat > "$APP/Contents/Resources/build-info.json" <<JSON
 {
   "version": "$VERSION",
   "buildNumber": "$BUILD_NUMBER",
   "builtBy": "$BUILDER",
-  "commit": "$BUILD_SHA",
-  "ref": "$BUILD_REF",
-  "workflowRunURL": "$RUN_URL"
+  "commit": "$BUILD_SHA"
 }
 JSON
 
@@ -75,10 +90,12 @@ sed -e "s/MAGSLEEP_VERSION/$VERSION/" -e "s/MAGSLEEP_BUILD/$BUILD_NUMBER/" \
     packaging/Info.plist > "$APP/Contents/Info.plist"
 
 codesign --force --sign - -i com.magsleep.helper "$APP/Contents/Resources/magsleep-helper"
-HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p')"
-if [ -n "$HELPER_CDHASH" ]; then
-    printf '%s' "$HELPER_CDHASH" > "$APP/Contents/Resources/helper-cdhash.txt"
+HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
+if ! [[ "$HELPER_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
+    echo "error: could not determine the signed helper's cdhash (got '${HELPER_CDHASH}'); refusing to build a bundle without the cdhash pin" >&2
+    exit 1
 fi
+printf '%s' "$HELPER_CDHASH" > "$APP/Contents/Resources/helper-cdhash.txt"
 codesign --force --sign - --deep "$APP"
 
 if [ ! -x "$APP/Contents/MacOS/MagSleep" ]; then
