@@ -30,7 +30,7 @@ test "bounded process captures stdout, stderr and exit codes" {
         assert r3.termination_status == 0
         assert (std.bytes.to_str(r3.stderr.view_of()) ?? "") == "oops\n"
 
-        let r4 = run_bounded_process("/bin/bash", bp_args2("-c", "yes e | head -c 200000 >&2; echo done"), 5.0)
+        let r4 = run_bounded_process("/bin/bash", bp_args2("-c", "yes e 2>/dev/null | head -c 200000 >&2; echo done"), 5.0)
         assert !r4.timed_out
         assert r4.termination_status == 0
         assert (std.bytes.to_str(r4.stdout.view_of()) ?? "") == "done\n"
