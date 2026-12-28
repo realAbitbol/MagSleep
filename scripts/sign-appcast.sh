@@ -65,7 +65,7 @@ fi
 
 # Point the enclosure at the release asset (generate_appcast writes a relative
 # URL) and guard the rewrite so a format change can't silently 404 the feed.
-sed -i '' -E "s|url=\"MagSleep-$VERSION\.zip\"|url=\"$ASSET_URL\"|" "$STAGE/appcast.xml"
+sed -i '' -E "s|url=\"[^\"]*MagSleep-$VERSION\.zip\"|url=\"$ASSET_URL\"|" "$STAGE/appcast.xml"
 grep -q "releases/download/$TAG/" "$STAGE/appcast.xml" || {
     echo "error: enclosure URL rewrite failed for $TAG" >&2
     exit 1
