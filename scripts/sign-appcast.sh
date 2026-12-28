@@ -29,12 +29,19 @@ export PATH="$HOME/.blood/bin:$PATH"
 if [ -n "${SPARKLE_EDDSA_KEY:-}" ]; then
     SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
     ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-    mkdir -p "$ROOT_DIR/.build/tools"
-    ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
-    "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
-        echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
-        exit 1
-    }
+    if [ "$(uname -m)" = "arm64" ] && command -v blood >/dev/null 2>&1; then
+        mkdir -p "$ROOT_DIR/.build/tools"
+        ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
+        "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
+            echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
+            exit 1
+        }
+    else
+        python3 "$ROOT_DIR/scripts/verify-sparkle-key.py" "$ROOT_DIR/packaging/Info.plist" || {
+            echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
+            exit 1
+        }
+    fi
 fi
 
 # Locate generate_appcast: the fetched Sparkle tool, then PATH.

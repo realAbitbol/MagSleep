@@ -365,7 +365,7 @@ jobs:
   sign:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26-intel
     permissions:
       contents: read # no write token in the signing job
     steps:
@@ -381,13 +381,6 @@ jobs:
         with:
           name: sparkle-tools
           path: .build/sparkle/bin
-      - name: Install Blood 0.0.25
-        run: |
-          set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood --version | grep -q '0\.0\.25'
 
       # Sign the appcast with the SPARKLE_EDDSA_KEY secret (piped via
       # --ed-key-file - so the key never lands in a file or the process list),
@@ -626,7 +619,7 @@ jobs:
   repair-sign:
     needs: [gate, repair-tools]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-15
+    runs-on: macos-26-intel
     permissions:
       contents: read
     steps:
@@ -638,13 +631,6 @@ jobs:
         with:
           name: sparkle-repair-tools
           path: .build/sparkle/bin
-      - name: Install Blood 0.0.25
-        run: |
-          set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.blood/bin:$PATH"
-          blood --version | grep -q '0\.0\.25'
       - name: Stage repair artifacts
         env:
           GH_TOKEN: ${{ github.token }}
