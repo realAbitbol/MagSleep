@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     outputs:
@@ -112,7 +112,7 @@ jobs:
     # so the .app payload is reproducible for a given commit + runner. The
     # DMG/ZIP container timestamps are outside that reproducibility claim;
     # provenance is also anchored by the Sigstore attestation job.
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
@@ -254,7 +254,7 @@ jobs:
   scan:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     outputs:
@@ -328,7 +328,7 @@ jobs:
   attest:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
       id-token: write # Sigstore OIDC for build attestation
@@ -354,7 +354,7 @@ jobs:
   sign:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read # no write token in the signing job
     steps:
@@ -423,7 +423,7 @@ jobs:
   publish:
     needs: [gate, build, scan, attest, sign]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: write # gh release create + pushing the appcast commit
     steps:
@@ -595,7 +595,7 @@ jobs:
   repair-tools:
     needs: gate
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
@@ -615,7 +615,7 @@ jobs:
   repair-sign:
     needs: [gate, repair-tools]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
@@ -679,7 +679,7 @@ jobs:
   repair-commit:
     needs: [gate, repair-sign]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: write
     steps:
