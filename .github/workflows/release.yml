@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   gate:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
@@ -265,7 +265,7 @@ jobs:
   scan:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     permissions:
       contents: read
     outputs:
@@ -339,7 +339,7 @@ jobs:
   attest:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # Sigstore OIDC for build attestation
@@ -434,7 +434,7 @@ jobs:
   publish:
     needs: [gate, build, scan, attest, sign]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     permissions:
       contents: write # gh release create + pushing the appcast commit
     steps:
@@ -606,7 +606,7 @@ jobs:
   repair-tools:
     needs: gate
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     permissions:
       contents: read
     steps:
@@ -690,7 +690,7 @@ jobs:
   repair-commit:
     needs: [gate, repair-sign]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
