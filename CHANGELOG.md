@@ -56,6 +56,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 - `HelperConnection` moved from the app target to `MagSleepCore`; `HelperLifecycle` extracted for hash-first revision fallback; `MachOContentHash` fat parsing fixed and independently tested
 - Test suite now has **12 files / 169 tests**, including new `BoundedProcessTests`, `DaemonLEDStateTests`, `DisplayPowerStateTests`, `HelperConnectionTests`, `HelperLifecycleTests`, and expanded `MachOContentHashTests` (its lipo universal test now uses `MH_EXECUTE` fixtures), `SocketServerTests`, `SocketFramingTests`, and edge-case coverage
 - Docs synced to the working tree: README menu/automation/display/update/release instructions, AGENTS.md paths/config/update/display/diagnostics/test list, ARCHITECTURE.md layers/flows/abstractions, STRUCTURE.md file inventory, and new ADRs; README terminal uninstall now removes `/var/run/magsleep.sock`
+- VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/c90509e4a55176f1c2f5d5b26dd74c245ec4d9b476498a6c4a2950f476c48a12/detection)
 
 ## [1.3.8] - 2026-10-18
 
