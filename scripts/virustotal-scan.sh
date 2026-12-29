@@ -77,16 +77,30 @@ UPLOAD_JSON="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-ti
     "$API/files" 2>/dev/null || true)"
 
 ANALYSIS_ID="$(json_field "$UPLOAD_JSON" "data.id")"
-# VirusTotal v3 analysis ids are URL-safe/base64 blobs (e.g. ending in "=="),
-# so accept the whole base64/base64url alphabet plus padding, and percent-encode
-# the id when building the poll URL below.
-if ! [[ "$ANALYSIS_ID" =~ ^[A-Za-z0-9+/=_-]{1,256}$ ]]; then
+# Analysis ids have varied formats across API revisions, so accept any bounded
+# printable ASCII token and percent-encode it when building the poll URL. Do
+# not narrow this to base64: VirusTotal has returned ids containing punctuation
+# outside that alphabet, which previously caused every upload to be rejected.
+if ! python3 - "$ANALYSIS_ID" <<'PYID'
+import sys
+s = sys.argv[1]
+raw = s.encode("utf-8")
+if not (1 <= len(raw) <= 1024) or s in (".", ".."):
+    raise SystemExit(1)
+if any(ord(c) < 0x20 or ord(c) == 0x7f for c in s):
+    raise SystemExit(1)
+PYID
+then
     echo "status=failed"
     ERROR_MESSAGE="$(json_field "$UPLOAD_JSON" "error.message" | sanitize_value)"
+    ERROR_CODE="$(json_field "$UPLOAD_JSON" "error.code" | sanitize_value)"
+    ID_LENGTH="${#ANALYSIS_ID}"
     if [ -n "$ERROR_MESSAGE" ]; then
         printf 'reason=upload did not return a valid analysis id (%s)\n' "$ERROR_MESSAGE"
+    elif [ -n "$ERROR_CODE" ]; then
+        printf 'reason=upload did not return a valid analysis id (%s)\n' "$ERROR_CODE"
     else
-        echo "reason=upload did not return a valid analysis id"
+        printf 'reason=upload did not return a valid analysis id (empty or invalid id, length %s)\n' "$ID_LENGTH"
     fi
     exit 0
 fi
