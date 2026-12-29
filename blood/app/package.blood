@@ -188,7 +188,6 @@ Package {
         ]
         macos: Link {
             frameworks: ["AppKit", "IOKit", "CoreFoundation", "ServiceManagement"]
-            ld_flags: ["-Wl,-rpath,@executable_path/../Frameworks"]
         }
     }
 }

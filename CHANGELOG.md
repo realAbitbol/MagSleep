@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.5] - 2026-12-29
+
+### Fixed
+
+- **Blood test cache enabled**: removed the unused `-Wl,-rpath,@executable_path/../Frameworks` linker flag from the app and helper package manifests; Sparkle is loaded at runtime via `NSBundle`, neither binary links it, and Blood's test-cache validator had rejected the `@executable_path` path, disabling the test verdict cache.
+
 ## [1.4.4] - 2026-12-29
 
 ### Fixed
