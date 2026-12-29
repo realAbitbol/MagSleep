@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Fixed
 
 - **VirusTotal submission IDs**: `virustotal-scan.sh` now accepts opaque printable UTF-8 analysis IDs up to 1024 bytes and percent-encodes them for polling, instead of rejecting anything outside the old base64-only regex. Failure reasons now include `error.code` or the received ID length so API/network failures remain diagnosable without leaking response content.
+- VirusTotal scan of the DMG: [0 malicious / 74 engines](https://www.virustotal.com/gui/file/76598988611ba88008df694351cd2a6b7a8fca733dd8f8945e767160c33f6170/detection)
 
 ## [1.4.5] - 2026-12-29
 
