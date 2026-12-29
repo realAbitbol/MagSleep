@@ -15,7 +15,7 @@ AppleScript feedback, and accessibility reports are all welcome.
 
 ## Project constraints
 
-- MagSleep is written in **Blood 0.0.25** (workspace `workspace.blood`). Do not
+- MagSleep is written in **Blood 0.0.26** (workspace `workspace.blood`). Do not
   add Swift, SwiftLint, Lethen, or SwiftPM sources or dependencies.
 - The app is an arm64 AppKit menu-bar app with custom Objective-C bindings;
   the privileged helper is a root LaunchDaemon. Read
@@ -41,7 +41,7 @@ Requirements:
   LED; unit tests and builds run without it)
 - macOS 15 or later
 - Xcode Command Line Tools (Clang 16+ and macOS SDK tools such as `codesign`)
-- [Blood 0.0.25](https://blood-lang.org/) on `PATH` (the Makefile assumes
+- [Blood 0.0.26](https://blood-lang.org/) on `PATH` (the Makefile assumes
   `$HOME/.blood/bin`; run `export PATH="$HOME/.blood/bin:$PATH"` after install)
 - Optional: `shellcheck` for shell script changes
 
@@ -53,7 +53,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 make install-hooks   # optional: run the same checks as the pre-commit hook
 make test            # blood test
 make lint            # blood check + blood lint
-make app VERSION=1.4.6
+make app VERSION=1.4.7
 codesign --verify --deep --strict dist/MagSleep.app
 make doctor          # read-only local diagnostics; no sudo/admin prompt
 ```
@@ -101,7 +101,7 @@ shellcheck -S warning scripts/*.sh scripts/git-hooks/pre-commit   # if installed
 If you changed app/helper code or packaging, also build and verify the bundle:
 
 ```bash
-scripts/build-app.sh 1.4.6
+scripts/build-app.sh 1.4.7
 codesign --verify --deep --strict dist/MagSleep.app
 ```
 

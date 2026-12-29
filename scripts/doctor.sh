@@ -114,8 +114,6 @@ json_field() {
 is_status_json() {
     local text="$1"
     case "$text" in *'"mode":'*) ;; *) return 1 ;; esac
-    case "$text" in *'"enabled":'*) ;; *) return 1 ;; esac
-    case "$text" in *'"nightScheduleEnabled":'*) ;; *) return 1 ;; esac
     case "$text" in *'"revision":'*) ;; *) return 1 ;; esac
     case "$text" in *'"contentHash":'*) ;; *) return 1 ;; esac
     return 0
@@ -266,8 +264,6 @@ INSTALLED_STATUS_CAPABLE=0
 INSTALLED_REV=""
 INSTALLED_HASH=""
 INSTALLED_MODE=""
-INSTALLED_ENABLED=""
-INSTALLED_NIGHT=""
 INSTALLED_REV_FILE="$(read_trimmed "$HELPER_VERSION_FILE")"
 
 if [ ! -e "$HELPER" ]; then
@@ -290,13 +286,11 @@ else
         else
             INSTALLED_STATUS_OK=1
             INSTALLED_MODE="$(json_field "$STATUS_TEXT" mode)"
-            INSTALLED_ENABLED="$(json_field "$STATUS_TEXT" enabled)"
-            INSTALLED_NIGHT="$(json_field "$STATUS_TEXT" nightScheduleEnabled)"
             INSTALLED_REV="$(json_field "$STATUS_TEXT" revision)"
             INSTALLED_HASH="$(json_field "$STATUS_TEXT" contentHash)"
             [ "$INSTALLED_REV" = "null" ] && INSTALLED_REV=""
             [ "$INSTALLED_HASH" = "null" ] && INSTALLED_HASH=""
-            ok "installed helper --status: mode $(nullable "$INSTALLED_MODE"), enabled $(nullable "$INSTALLED_ENABLED"), nightScheduleEnabled $(nullable "$INSTALLED_NIGHT"), revision $(nullable "$INSTALLED_REV"), contentHash $(nullable "$INSTALLED_HASH")"
+            ok "installed helper --status: mode $(nullable "$INSTALLED_MODE"), revision $(nullable "$INSTALLED_REV"), contentHash $(nullable "$INSTALLED_HASH")"
         fi
     else
         warn "installed helper predates --status (older helper); cannot query it — update/reinstall the helper"
@@ -345,8 +339,6 @@ BUNDLED_STATUS_CAPABLE=0
 BUNDLED_REV=""
 BUNDLED_HASH=""
 BUNDLED_MODE=""
-BUNDLED_ENABLED=""
-BUNDLED_NIGHT=""
 BUNDLED_REV="$(read_trimmed "$BUNDLED_REV_FILE")"
 
 if [ ! -d "$APP" ]; then
@@ -368,11 +360,9 @@ elif helper_supports_status "$BUNDLED_HELPER"; then
     else
         BUNDLED_STATUS_OK=1
         BUNDLED_MODE="$(json_field "$STATUS_TEXT" mode)"
-        BUNDLED_ENABLED="$(json_field "$STATUS_TEXT" enabled)"
-        BUNDLED_NIGHT="$(json_field "$STATUS_TEXT" nightScheduleEnabled)"
         BUNDLED_HASH="$(json_field "$STATUS_TEXT" contentHash)"
         [ "$BUNDLED_HASH" = "null" ] && BUNDLED_HASH=""
-        ok "bundled helper --status: mode $(nullable "$BUNDLED_MODE"), enabled $(nullable "$BUNDLED_ENABLED"), nightScheduleEnabled $(nullable "$BUNDLED_NIGHT"), contentHash $(nullable "$BUNDLED_HASH")"
+        ok "bundled helper --status: mode $(nullable "$BUNDLED_MODE"), contentHash $(nullable "$BUNDLED_HASH")"
     fi
 else
     warn "bundled helper predates --status (stale dist build?) — rebuild with \`make app\`"
@@ -487,13 +477,10 @@ elif [ ! -r "$CONFIG_FILE" ]; then
 else
     CONFIG_PERMS="$(stat -f '%Su:%Sg %Lp' "$CONFIG_FILE" 2>/dev/null || true)"
     if [ "$INSTALLED_STATUS_OK" -eq 1 ]; then
-        CONFIG_VALUES="mode $INSTALLED_MODE, enabled $INSTALLED_ENABLED, nightScheduleEnabled $INSTALLED_NIGHT (from installed --status)"
+        CONFIG_VALUES="mode $INSTALLED_MODE (from installed --status)"
     else
         CFG_MODE="$(config_plist_value mode)"
-        CFG_ENABLED="$(config_plist_value enabled)"
-        CFG_NIGHT="$(config_plist_value nightScheduleEnabled)"
-        [ -n "$CFG_NIGHT" ] || CFG_NIGHT="false"
-        CONFIG_VALUES="mode ${CFG_MODE:-?}, enabled ${CFG_ENABLED:-?}, nightScheduleEnabled $CFG_NIGHT (from plist; --status unavailable)"
+        CONFIG_VALUES="mode ${CFG_MODE:-?} (from plist; --status unavailable)"
     fi
     ok "config $CONFIG_FILE readable${CONFIG_PERMS:+ ($CONFIG_PERMS)}: $CONFIG_VALUES"
 fi

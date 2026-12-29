@@ -29,9 +29,9 @@ test "helper revision and content hash precedence" {
 }
 
 test "daemon LED target precedence" {
-    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
-    let always_off = DaemonConfig.new(.AlwaysOff, true, false)
-    let disabled = DaemonConfig.new(.Sleep, false, false)
+    let sleep_mode = DaemonConfig.new(.Sleep)
+    let always_off = DaemonConfig.new(.AlwaysOff)
+    let night_cfg = DaemonConfig.new(.NightSchedule)
 
     let state = DaemonLEDState.default()
     assert state.target(sleep_mode, false) == .System
@@ -45,19 +45,18 @@ test "daemon LED target precedence" {
     assert state.target(always_off, false) == .Off
     state.set_sleeping(true)
     assert state.target(always_off, true) == .Off
-    let night_cfg = DaemonConfig.new(.Sleep, true, true)
     let awake_state = DaemonLEDState.default()
     assert awake_state.target(night_cfg, true) == .Off
     assert awake_state.target(night_cfg, false) == .System
     assert awake_state.target(sleep_mode, true) == .System
     let sleeping_state = DaemonLEDState.new(true, true, .None)
-    assert sleeping_state.target(disabled, true) == .System
+    assert sleeping_state.target(night_cfg, false) == .System
+    assert sleeping_state.target(night_cfg, true) == .Off
 }
 
 test "daemon LED write dedup and reassert" {
-    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
-    let always_off = DaemonConfig.new(.AlwaysOff, true, false)
-    let disabled = DaemonConfig.new(.Sleep, false, false)
+    let sleep_mode = DaemonConfig.new(.Sleep)
+    let always_off = DaemonConfig.new(.AlwaysOff)
 
     let state = DaemonLEDState.default()
     assert state.write_decision(sleep_mode, false) == .Some(.System)
@@ -79,23 +78,10 @@ test "daemon LED write dedup and reassert" {
     assert return_state.write_decision(sleep_mode, false) == .Some(.System)
     return_state.mark_written(.System)
     assert return_state.write_decision(sleep_mode, false).is_none()
-
-    let fresh_disabled = DaemonLEDState.default()
-    assert fresh_disabled.write_decision(disabled, false).is_none()
-    assert fresh_disabled.reassert(disabled, false, .None).write.is_none()
-
-    let disabled_state = DaemonLEDState.new(true, true, .Some(.Off))
-    let outcome = disabled_state.reassert(disabled, true, .Some(true))
-    assert outcome.write == .Some(.System)
-    assert !outcome.cleared_stale_sleep
-    assert disabled_state.is_sleeping
-    assert disabled_state.write_decision(disabled, false) == .Some(.System)
-    disabled_state.mark_written(.System)
-    assert disabled_state.write_decision(disabled, false).is_none()
 }
 
 test "daemon watchdog heals stale sleep only on authoritative awake" {
-    let sleep_mode = DaemonConfig.new(.Sleep, true, false)
+    let sleep_mode = DaemonConfig.new(.Sleep)
     let stale = DaemonLEDState.new(true, true, .Some(.Off))
     let healed = stale.reassert(sleep_mode, false, .Some(true))
     assert healed.cleared_stale_sleep
@@ -168,7 +154,7 @@ test "display power state framebuffer decision" {
 }
 
 test "display sleep integrates with daemon LED state" {
-    let config = DaemonConfig.new(.Sleep, true, false)
+    let config = DaemonConfig.new(.Sleep)
     let state = DaemonLEDState.new(false, false, .Some(.System))
     let internal_off = Framebuffer.new(.Some(0), .Some(false))
     let external = Framebuffer.new(.Some(500), .Some(true))
@@ -186,13 +172,9 @@ test "display sleep integrates with daemon LED state" {
     state.mark_written(.System)
     assert state.write_decision(config, false).is_none()
 
-    let disabled = DaemonConfig.new(.Sleep, false, false)
-    let enabled = DaemonConfig.new(.Sleep, true, false)
     let state2 = DaemonLEDState.new(false, false, .Some(.System))
     let off2 = is_display_asleep([internal_off], .Some(false)) ?? false
     state2.set_display_asleep(off2)
     assert state2.is_display_asleep
-    assert state2.write_decision(disabled, false).is_none()
-    assert state2.reassert(disabled, false, .Some(true)).write.is_none()
-    assert state2.write_decision(enabled, false) == .Some(.Off)
+    assert state2.write_decision(config, false) == .Some(.Off)
 }

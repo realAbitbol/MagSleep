@@ -61,9 +61,9 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
      (`nil`), keep current state (the internal panel is intentionally off; external-only display
      sleep is not auto-detected; full system sleep still works);
    - no internal framebuffer or malformed brightness → unknown (`nil`).
-   External framebuffer brightness is ignored. The poll runs while Disabled too, but periodic SMC
-   writes are skipped; a transition from a forced color to Disabled retries the restore-to-system
-   write on the watchdog if it fails, and re-enabling uses the tracked state.
+   External framebuffer brightness is ignored. The poll runs while suspended by Quit as well, but
+   periodic SMC writes are skipped; a transition from a forced color to system control is restored
+   immediately, and reopening the app resumes the tracked state.
 5. **Display-off fallback:** if no internal framebuffer brightness exists at startup, seed the
    display state from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to legacy
    `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /

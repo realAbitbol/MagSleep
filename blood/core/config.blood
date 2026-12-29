@@ -1,9 +1,8 @@
 namespace magsleep.core
 
 // Pure XML property-list codec for the daemon config plus atomic file storage.
-// Mirrors PropertyListEncoder/Decoder's acceptance rules for this fixed shape:
-// unknown keys ignored, any key order, missing nightScheduleEnabled => false,
-// missing or mistyped mode/enabled => decode failure.
+// Current schema stores only the exclusive OperationMode. Legacy configs with
+// enabled=false and nightScheduleEnabled are accepted and migrated on decode.
 
 pub fn encode_config(config: DaemonConfig) -> str {
     let out = ""
@@ -13,18 +12,6 @@ pub fn encode_config(config: DaemonConfig) -> str {
     out.push("<dict>\n")
     out.push("\t<key>mode</key>\n")
     out.push("\t<string>${config.mode.raw_value()}</string>\n")
-    out.push("\t<key>enabled</key>\n")
-    if config.enabled {
-        out.push("\t<true/>\n")
-    } else {
-        out.push("\t<false/>\n")
-    }
-    out.push("\t<key>nightScheduleEnabled</key>\n")
-    if config.night_schedule_enabled {
-        out.push("\t<true/>\n")
-    } else {
-        out.push("\t<false/>\n")
-    }
     out.push("</dict>\n")
     out.push("</plist>\n")
     out
@@ -309,40 +296,30 @@ pub fn decode_config(text: str) -> Option<DaemonConfig> {
     }
 
     let parsed_mode = mode ?? return .None
-    let parsed_enabled = enabled ?? return .None
-    .Some(DaemonConfig {
-        mode: parsed_mode,
-        enabled: parsed_enabled,
-        night_schedule_enabled: night ?? false,
-    })
+    let migrated = if enabled == .Some(false) {
+        // Legacy disabled configs migrate to the default Sleep Mode.
+        OperationMode.Sleep
+    } else if night == .Some(true) && parsed_mode == .Sleep {
+        // Legacy nightScheduleEnabled becomes the exclusive Night Schedule mode.
+        OperationMode.NightSchedule
+    } else {
+        parsed_mode
+    }
+    .Some(DaemonConfig { mode: migrated })
 }
 
 pub fn apply_command(config: DaemonConfig, command: str) -> (DaemonConfig, bool) {
     if command == CMD_MODE_SLEEP {
         let out = config
         out.mode = .Sleep
-        out.enabled = true
+        (out, true)
+    } else if command == CMD_MODE_NIGHT_SCHEDULE {
+        let out = config
+        out.mode = .NightSchedule
         (out, true)
     } else if command == CMD_MODE_ALWAYS_OFF {
         let out = config
         out.mode = .AlwaysOff
-        out.enabled = true
-        (out, true)
-    } else if command == CMD_ENABLE {
-        let out = config
-        out.enabled = true
-        (out, true)
-    } else if command == CMD_DISABLE {
-        let out = config
-        out.enabled = false
-        (out, true)
-    } else if command == CMD_NIGHT_SCHEDULE_ON {
-        let out = config
-        out.night_schedule_enabled = true
-        (out, true)
-    } else if command == CMD_NIGHT_SCHEDULE_OFF {
-        let out = config
-        out.night_schedule_enabled = false
         (out, true)
     } else {
         (config, false)

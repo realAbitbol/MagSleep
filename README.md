@@ -11,7 +11,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 
 ![Platform](https://img.shields.io/badge/macOS-15%2B-blue)
 ![Arch](https://img.shields.io/badge/Apple%20Silicon-arm64-black)
-![Language](https://img.shields.io/badge/Blood-0.0.25-orange)
+![Language](https://img.shields.io/badge/Blood-0.0.26-orange)
 ![License](https://img.shields.io/badge/personal%20use-welcome-lightgrey)
 
 <!-- VT_BADGE -->
@@ -21,23 +21,22 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 </div>
 
 <div align="center">
-<img width="440" height="600" alt="MagSleep menu bar menu showing Sleep Mode, Always Off, Disabled, Launch at Login, Night Schedule, Check for Updates, Report a Problem, Uninstall, About, Buy me a coffee, and Quit MagSleep" src="https://github.com/user-attachments/assets/80ac5236-0ac9-4282-aa96-4d36306b2c93" />
+<img width="440" height="600" alt="MagSleep menu bar menu" src="https://github.com/user-attachments/assets/80ac5236-0ac9-4282-aa96-4d36306b2c93" />
 </div>
 
 ## Features
 
-- **Sleep Mode** — turns the MagSafe LED off while the Mac sleeps, restores it to macOS on wake (also turns it off when just the *display* sleeps)
-- **Always Off** — keeps the LED off at all times (re-asserted even when you plug/unplug the charger)
-- **Disabled** — hands the LED back to macOS entirely, whenever you want
-- **Night Schedule** — keeps the LED off from sunset to sunrise (optional, sun times come from macOS)
+- **Sleep Mode** — exclusive mode: turns the MagSafe LED off while the Mac sleeps, restores it to macOS on wake (also turns it off when just the *display* sleeps)
+- **Night Schedule** — exclusive mode: keeps the LED off from sunset to sunrise and returns control to macOS during the day (sun times come from macOS)
+- **Always Off** — exclusive mode: keeps the LED off at all times (re-asserted even when you plug/unplug the charger)
 - **Launch at Login** — starts MagSleep automatically when you log in
 - **In-app updates** — Sparkle 2.10.0 loaded at runtime from the bundled framework; checks automatically twice a day and installs in place
 - **VirusTotal-scanned** — every release DMG is uploaded to VirusTotal before publishing; the badge above links to the current scan result
-- Lives quietly in the menu bar; the helper keeps working even if you quit the app
+- **Quit restores the LED** — quitting MagSleep suspends control, returns the LED to macOS, and resumes the selected mode when you reopen the app
 
 ## Why Blood?
 
-MagSleep is written in **Blood 0.0.25**. The menu-bar app is a native arm64 AppKit executable built by Blood, talking to AppKit, Foundation and the macOS runtime through direct Objective-C bindings. No Swift sources, SwiftPM dependencies, or Swift runtime linkage.
+MagSleep is written in **Blood 0.0.26**. The menu-bar app is a native arm64 AppKit executable built by Blood, talking to AppKit, Foundation and the macOS runtime through direct Objective-C bindings. No Swift sources, SwiftPM dependencies, or Swift runtime linkage.
 
 Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
 
@@ -62,7 +61,7 @@ Intel Macs are not supported.
 1. Download the latest MagSleep DMG from the [Releases](https://github.com/realAbitbol/MagSleep/releases) page.
 2. Open the DMG and drag **MagSleep** into **Applications**.
 3. Launch MagSleep. Because the helper is not installed yet, it opens the **Welcome to MagSleep** onboarding window: pick **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** (asks for your admin password once).
-4. After installation the app stays in the menu bar; you can change mode, toggle **Night Schedule**, or enable **Disabled** from the menu bar icon at any time. Clicking **Sleep Mode** or **Always Off** in the menu before the helper is installed only opens onboarding — it does not install directly, and **Disabled** is not offered there.
+4. After installation the app stays in the menu bar; you can switch between **Sleep Mode**, **Night Schedule**, and **Always Off** from the menu bar icon at any time. Mode items stay disabled until the helper is installed and running.
 
 > [!IMPORTANT]
 > MagSleep is **ad-hoc signed, not notarized** (notarization requires a paid Apple Developer Program membership). macOS therefore quarantines the downloaded app, and Gatekeeper may block the first launch. This is expected — unblock it with one of the methods below.
@@ -92,7 +91,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.6.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.7.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -116,33 +115,31 @@ No output means the flag is gone and Gatekeeper will no longer block it.
 
 ## How to use
 
-1. On first launch, MagSleep opens the **Welcome to MagSleep** onboarding window (also opened if you click **Sleep Mode** or **Always Off** in the menu before the helper is installed). Choose **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** to install the root helper and enter your admin password once. **Disabled** is not offered in onboarding; it becomes available from the menu once the helper is installed.
-2. After installation, click the menu bar icon and choose a mode at any time:
+1. On first launch, MagSleep opens the **Welcome to MagSleep** onboarding window. Choose **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** to install the root helper and enter your admin password once.
+2. After installation, click the menu bar icon and choose an exclusive mode at any time:
    - **Sleep Mode** — LED off while the Mac sleeps, restored to macOS on wake (recommended)
+   - **Night Schedule** — LED off from sunset to sunrise, macOS control during the day
    - **Always Off** — LED stays off at all times
-   - **Disabled** — hand the LED back to macOS entirely
 3. Optionally enable **Launch at Login** from the menu so MagSleep starts automatically.
 
-That's it. Sleep and wake are handled automatically — the helper keeps running even if you quit the menu bar app, as long as it stays enabled.
+That's it. Sleep and wake are handled automatically. **Quit MagSleep** returns the LED to macOS and suspends control; reopening the app resumes the last selected mode.
 
 ### Menu reference
 
 | Item | Action |
 |------|--------|
 | **Sleep Mode** | LED off while the Mac sleeps, restored to macOS on wake |
+| **Night Schedule** | LED off from sunset to sunrise, macOS control during the day |
 | **Always Off** | LED stays off at all times (re-asserted even after plug-in/unplug) |
-| **Disabled** | Hand the LED back to macOS entirely |
-| **Night Schedule** | Keep the LED off from sunset to sunrise (dimmed while the helper is not running or is disabled) |
 | **Launch at Login** | Start MagSleep when you log in |
 | **Check for Updates…** | Check for app updates via Sparkle (also checked automatically twice a day); disabled when the updater cannot start |
 | **Update Helper…** | Shown only when the installed helper differs from the helper bundled with this app; reinstalls it with an admin prompt |
-| **Report a Problem** | Open the GitHub issue tracker with your app version + helper revision pre-filled |
-| **Buy me a coffee** | [ko-fi.com/realabitbol](https://ko-fi.com/realabitbol) |
 | **Uninstall MagSleep…** | Full cleanup, then quit |
+| **Buy me a coffee** | [ko-fi.com/realabitbol](https://ko-fi.com/realabitbol) |
 | **About MagSleep…** | App version and helper status |
-| **Quit MagSleep** | Quit the menu bar UI (the helper keeps running if enabled) |
+| **Quit MagSleep** | Restore the LED to macOS, suspend MagSleep, and quit (reopening resumes the selected mode) |
 
-When the installed helper is outdated, the menu-bar icon switches to a download arrow with the tooltip **Helper update available**, and the **Update Helper…** item appears in the menu. Night Schedule and mode changes are disabled while an install/reconnect is in progress; **Check for Updates…** is disabled with an explanatory tooltip if the Sparkle updater failed to start.
+Mode items are disabled with an explanatory tooltip when the helper is not installed, not running, or needs an update. When the installed helper is outdated, the menu-bar icon switches to a download arrow with the tooltip **Helper update available**, and the **Update Helper…** item appears in the menu. Mode changes are also disabled while an install/reconnect is in progress; **Check for Updates…** is disabled with an explanatory tooltip if the Sparkle updater failed to start.
 
 ## Automation
 
@@ -152,9 +149,8 @@ MagSleep is scriptable from **AppleScript** — it goes through the same socket 
 
 ```applescript
 tell application "MagSleep"
-    set led mode "alwaysOff"   -- "sleep" | "alwaysOff" | "disabled"
+    set led mode "alwaysOff"   -- "sleep" | "nightSchedule" | "alwaysOff"
     turn LED off
-    turn LED on
     get led status
     get led status details
 end tell
@@ -166,9 +162,7 @@ end tell
 |-------|---------|
 | `installed` | Whether the privileged helper is installed |
 | `running` | Whether the helper daemon answered at query time |
-| `enabled` | Whether MagSleep is enabled |
-| `mode` | Active mode: `sleep` or `alwaysOff` |
-| `nightSchedule` | Whether the night schedule is enabled |
+| `mode` | Active mode: `sleep`, `nightSchedule`, or `alwaysOff` |
 | `helperUpToDate` | Whether the installed helper matches the bundled one (omitted when no helper is installed, and while an installed helper's comparison is still pending; once complete, queries report the boolean) |
 
 ## How to update
@@ -217,19 +211,19 @@ accessibility reports are welcome.
 
 # For developers
 
-> MagSleep is written in **Blood 0.0.25** (workspace `workspace.blood`; packages under `blood/`). There are no Swift or SwiftPM sources. The app is an AppKit menu bar app using Objective-C runtime bindings; Sparkle is runtime-loaded from `Contents/Frameworks/Sparkle.framework`; the app icon is the static `packaging/AppIcon.icns`.
+> MagSleep is written in **Blood 0.0.26** (workspace `workspace.blood`; packages under `blood/`). There are no Swift or SwiftPM sources. The app is an AppKit menu bar app using Objective-C runtime bindings; Sparkle is runtime-loaded from `Contents/Frameworks/Sparkle.framework`; the app icon is the static `packaging/AppIcon.icns`.
 
 ## Building from source
 
-Building requires **Blood 0.0.25** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
+Building requires **Blood 0.0.26** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
 
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.6    # build dist/MagSleep.app
+make app VERSION=1.4.7    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.6    # dist/MagSleep-1.4.6.dmg
+make dmg VERSION=1.4.7    # dist/MagSleep-1.4.7.dmg
 ```
 
 ## Build targets
@@ -273,7 +267,7 @@ Mac goes to sleep  →  helper writes ACLC = 1  →  MagSafe LED off
 Mac wakes up       →  helper writes ACLC = 0  →  macOS controls the LED again
 ```
 
-MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`), re-asserts the active LED mode every 3 seconds so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once. While Disabled, the daemon avoids periodic SMC writes and retries a failed restore-to-system transition.
+MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`), re-asserts the active LED mode every 3 seconds so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once. Quitting the app suspends control and restores the LED to macOS; reopening the app resumes the configured mode.
 
 **Display-off detection (Sleep Mode):** the LED turns off when the Mac sleeps **or** when the displays sleep. On Apple Silicon the daemon polls the built-in panel's brightness (`IOMobileFramebuffer`, `IOMFBBrightnessLevel`) once per second: zero means displays asleep, nonzero means awake. External display brightness is ignored because external framebuffer shims keep a nonzero `IOMFBBrightnessLevel` registry value during display sleep, so they cannot signal sleep. With the lid closed on an external display (clamshell), the internal panel is off by definition, so the daemon treats the reading as unknown and does not auto-detect external-only display sleep; full system sleep still turns the LED off normally.
 

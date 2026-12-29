@@ -108,6 +108,7 @@ pub struct Daemon {
     pub auth_log: LogLimiter
     pub malformed_log: LogLimiter
     pub sun_refresh_requested: bool
+    pub suspended: bool
 }
 
 priv fn is_night_now(schedule: Option<magsleep.core.SunSchedule>) -> bool needs { magsleep.core.PosixSys } {
@@ -177,6 +178,9 @@ priv fn apply_mode(mut d: Daemon) needs {
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
 } {
+    if d.suspended {
+        return
+    }
     let night = is_night_now(d.sun_schedule)
     match d.led_state.write_decision(d.config, night) {
         .Some(target) => set_led(mut d, target)
@@ -217,6 +221,16 @@ priv fn reassert_active_mode(mut d: Daemon) needs {
     magsleep.core.SmcSys,
     HelperSys,
 } {
+    if d.suspended {
+        let already_system = match d.led_state.last_written_color {
+            .Some(.System) => true,
+            _ => false,
+        }
+        if !already_system {
+            set_led(mut d, .System)
+        }
+        return
+    }
     let live: Option<bool> = if d.led_state.is_sleeping {
         current_system_is_awake()
     } else {
@@ -387,21 +401,26 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     log_info("processing request: ${request.cmd}")
     let outcome = magsleep.core.handle_command(request, true, d.config)
     let response = outcome.response
-    match outcome.new_config {
-        .Some(new_config) => {
-            if !save_config(new_config) {
-                log_error("failed to persist config")
-                let failed = config_persist_failure_response(response.id).encode_line()
-                d.server.respond_and_close(fd, failed)
-                return
+    if request.cmd == magsleep.core.CMD_SUSPEND {
+        d.suspended = true
+        set_led(mut d, .System)
+        log_info("suspended by Quit; LED under macOS control")
+    } else {
+        match outcome.new_config {
+            .Some(new_config) => {
+                if !save_config(new_config) {
+                    log_error("failed to persist config")
+                    let failed = config_persist_failure_response(response.id).encode_line()
+                    d.server.respond_and_close(fd, failed)
+                    return
+                }
+                d.config = new_config
+                d.suspended = false
+                apply_mode(mut d)
+                log_info("mode set: ${d.config.mode.raw_value()}")
             }
-            d.config = new_config
-            apply_mode(mut d)
-            if !d.config.enabled {
-                log_info("disabled, LED under macOS control")
-            }
+            .None => {}
         }
-        .None => {}
     }
     if !response.ok {
         match response.error {
@@ -485,7 +504,13 @@ pub fn run_daemon() -> u8 needs {
     }
     let loaded = magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH)
     let config = match loaded {
-        .Some(cfg) => cfg
+        .Some(cfg) => {
+            // Persist migrated legacy configs into the current mode-only schema.
+            if !save_config(cfg) {
+                log_error("failed to persist migrated config")
+            }
+            cfg
+        }
         .None => {
             let fallback = magsleep.core.DaemonConfig.default()
             if !save_config(fallback) {
@@ -494,8 +519,7 @@ pub fn run_daemon() -> u8 needs {
             fallback
         }
     }
-    log_info("config loaded: mode=${config.mode.raw_value()}, enabled=${config.enabled}")
-    log_info("night schedule: ${if config.night_schedule_enabled { "on" } else { "off" }}")
+    log_info("config loaded: mode=${config.mode.raw_value()}")
 
     let led_state = magsleep.core.DaemonLEDState.default()
     let initial_sleeping = magsleep.core.SystemPowerState.initial_sleeping(
@@ -560,6 +584,7 @@ pub fn run_daemon() -> u8 needs {
         auth_log: LogLimiter {},
         malformed_log: LogLimiter {},
         sun_refresh_requested: false,
+        suspended: false,
     }
 
     let queue = create_dispatch_queue("com.magsleep.helper.power")

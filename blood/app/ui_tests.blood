@@ -9,15 +9,20 @@ priv extern service UiTestRaw {
     @objc("toolTip") fn item_tooltip(obj: ObjH) -> Option<ObjH>
     @objc("isHidden") fn item_hidden(obj: ObjH) -> u8
     @objc("preferredImageVisibility") fn item_visibility(obj: ObjH) -> i64
+    @objc("numberOfItems") fn menu_count(obj: ObjH) -> i64
+    @objc("itemAtIndex:") fn item_at(obj: ObjH, index: i64) -> Option<ObjH>
+    @objc("isSeparatorItem") fn item_is_separator(obj: ObjH) -> u8
+    @objc("isEnabled") fn item_enabled(obj: ObjH) -> u8
+    @objc("state") fn item_state(obj: ObjH) -> i64
 }
 
 @target(os: "macos")
 test "menu item carries title, tag, key, tooltip and visible image" {
     provide { AppKitRaw, FoundationRaw, objc.Runtime, std.mem.Arena, UiTestRaw } {
         let menu = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsmenu()))
-        match add_menu_item(menu, ObjH.zero(), "Check for Updates…", "", 6, "arrow.triangle.2.circlepath", "Check for a newer version now") {
+        match add_menu_item(menu, ObjH.zero(), "Check for Updates…", "", MENU_TAG_CHECK_UPDATES, "arrow.triangle.2.circlepath", "Check for a newer version now") {
             .Some(item) => {
-                assert UiTestRaw.item_tag(item) == 6
+                assert UiTestRaw.item_tag(item) == MENU_TAG_CHECK_UPDATES
                 assert objc_to_str(UiTestRaw.item_title(item) ?? ObjH.zero()) == "Check for Updates…"
                 assert objc_to_str(UiTestRaw.item_key(item) ?? ObjH.zero()) == ""
                 assert objc_to_str(UiTestRaw.item_tooltip(item) ?? ObjH.zero()) == "Check for a newer version now"
@@ -43,12 +48,83 @@ test "status menu stores expected items and hides Update Helper" {
         assert state.sleep_item.some()
         assert state.check_updates_item.some()
         assert state.update_helper_item.some()
-        assert UiTestRaw.item_tag(state.sleep_item) == 1
-        assert UiTestRaw.item_tag(state.night_item) == 5
-        assert UiTestRaw.item_tag(state.check_updates_item) == 6
-        assert UiTestRaw.item_tag(state.update_helper_item) == 7
-        assert UiTestRaw.item_tag(state.uninstall_item) == 9
+        assert UiTestRaw.item_tag(state.sleep_item) == MENU_TAG_SLEEP
+        assert UiTestRaw.item_tag(state.night_item) == MENU_TAG_NIGHT
+        assert UiTestRaw.item_tag(state.check_updates_item) == MENU_TAG_CHECK_UPDATES
+        assert UiTestRaw.item_tag(state.update_helper_item) == MENU_TAG_UPDATE_HELPER
+        assert UiTestRaw.item_tag(state.uninstall_item) == MENU_TAG_UNINSTALL
         assert objc_to_str(UiTestRaw.item_title(state.night_item) ?? ObjH.zero()) == TITLE_NIGHT
         assert UiTestRaw.item_hidden(state.update_helper_item) == 1
+
+        assert UiTestRaw.menu_count(state.menu) == 14
+        let sep1 = UiTestRaw.item_at(state.menu, 1) ?? ObjH.zero()
+        assert UiTestRaw.item_is_separator(sep1) == 1
+        let sleep_item = UiTestRaw.item_at(state.menu, 2) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(sleep_item) ?? ObjH.zero()) == TITLE_SLEEP
+        let night_item = UiTestRaw.item_at(state.menu, 3) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(night_item) ?? ObjH.zero()) == TITLE_NIGHT
+        let always_item = UiTestRaw.item_at(state.menu, 4) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(always_item) ?? ObjH.zero()) == TITLE_ALWAYS_OFF
+        let sep2 = UiTestRaw.item_at(state.menu, 5) ?? ObjH.zero()
+        assert UiTestRaw.item_is_separator(sep2) == 1
+        let launch_item = UiTestRaw.item_at(state.menu, 6) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(launch_item) ?? ObjH.zero()) == TITLE_LAUNCH
+        let updates_item = UiTestRaw.item_at(state.menu, 7) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(updates_item) ?? ObjH.zero()) == TITLE_CHECK_UPDATES
+        let helper_item = UiTestRaw.item_at(state.menu, 8) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(helper_item) ?? ObjH.zero()) == TITLE_UPDATE_HELPER
+        assert UiTestRaw.item_hidden(helper_item) == 1
+        let uninstall_item = UiTestRaw.item_at(state.menu, 9) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(uninstall_item) ?? ObjH.zero()) == TITLE_UNINSTALL
+        let coffee_item = UiTestRaw.item_at(state.menu, 10) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(coffee_item) ?? ObjH.zero()) == TITLE_COFFEE
+        let about_item = UiTestRaw.item_at(state.menu, 11) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(about_item) ?? ObjH.zero()) == TITLE_ABOUT
+        let sep3 = UiTestRaw.item_at(state.menu, 12) ?? ObjH.zero()
+        assert UiTestRaw.item_is_separator(sep3) == 1
+        let quit_item = UiTestRaw.item_at(state.menu, 13) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(quit_item) ?? ObjH.zero()) == TITLE_QUIT
+
+        let night_base = AppContext { installed: true, loaded: true, mode: .NightSchedule }
+        let night_state = build_status_ui(mut night_base)
+        let night_applied = apply_menu_state(mut night_state)
+        assert UiTestRaw.item_state(night_applied.sleep_item) == 0
+        assert UiTestRaw.item_state(night_applied.night_item) == 1
+        assert UiTestRaw.item_state(night_applied.always_off_item) == 0
+        assert UiTestRaw.item_enabled(night_applied.sleep_item) == 1
+        assert objc_to_str(UiTestRaw.item_tooltip(night_applied.sleep_item) ?? ObjH.zero()) == TIP_SLEEP
+
+        let upgrade_base = AppContext { installed: true, loaded: true, needs_upgrade: true }
+        let upgrade_state = build_status_ui(mut upgrade_base)
+        let upgrade_applied = apply_menu_state(mut upgrade_state)
+        assert UiTestRaw.item_enabled(upgrade_applied.sleep_item) == 0
+        assert UiTestRaw.item_enabled(upgrade_applied.night_item) == 0
+        assert UiTestRaw.item_enabled(upgrade_applied.always_off_item) == 0
+        assert objc_to_str(UiTestRaw.item_tooltip(upgrade_applied.sleep_item) ?? ObjH.zero()) == TIP_MODE_NEEDS_UPGRADE
+    }
+}
+
+@target(os: "macos")
+test "status menu omits Disabled and Report a Problem" {
+    provide { AppKitRaw, ButtonRaw, FoundationRaw, objc.Runtime, std.mem.Arena, UiTestRaw } {
+        let base = AppContext {}
+        let state = build_status_ui(mut base)
+        assert UiTestRaw.menu_count(state.menu) == 14
+        let item2 = UiTestRaw.item_at(state.menu, 2) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item2) ?? ObjH.zero()) == TITLE_SLEEP
+        let item3 = UiTestRaw.item_at(state.menu, 3) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item3) ?? ObjH.zero()) == TITLE_NIGHT
+        let item4 = UiTestRaw.item_at(state.menu, 4) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item4) ?? ObjH.zero()) == TITLE_ALWAYS_OFF
+        let item6 = UiTestRaw.item_at(state.menu, 6) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item6) ?? ObjH.zero()) == TITLE_LAUNCH
+        let item7 = UiTestRaw.item_at(state.menu, 7) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item7) ?? ObjH.zero()) == TITLE_CHECK_UPDATES
+        let item9 = UiTestRaw.item_at(state.menu, 9) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item9) ?? ObjH.zero()) == TITLE_UNINSTALL
+        let item10 = UiTestRaw.item_at(state.menu, 10) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item10) ?? ObjH.zero()) == TITLE_COFFEE
+        let item11 = UiTestRaw.item_at(state.menu, 11) ?? ObjH.zero()
+        assert objc_to_str(UiTestRaw.item_title(item11) ?? ObjH.zero()) == TITLE_ABOUT
     }
 }

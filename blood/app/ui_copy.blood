@@ -2,27 +2,39 @@ namespace magsleep.app
 
 pub const TITLE_SLEEP: str = "Sleep Mode"
 pub const TITLE_ALWAYS_OFF: str = "Always Off"
-pub const TITLE_DISABLED: str = "Disabled"
 pub const TITLE_LAUNCH: str = "Launch at Login"
 pub const TITLE_NIGHT: str = "Night Schedule"
 pub const TITLE_CHECK_UPDATES: str = "Check for Updates…"
 pub const TITLE_UPDATE_HELPER: str = "Update Helper…"
-pub const TITLE_REPORT: str = "Report a Problem"
 pub const TITLE_UNINSTALL: str = "Uninstall MagSleep…"
 pub const TITLE_ABOUT: str = "About MagSleep…"
 pub const TITLE_COFFEE: str = "Buy me a coffee"
 pub const TITLE_QUIT: str = "Quit MagSleep"
 
+pub const MENU_TAG_SLEEP: i64 = 1
+pub const MENU_TAG_NIGHT: i64 = 2
+pub const MENU_TAG_ALWAYS_OFF: i64 = 3
+pub const MENU_TAG_LAUNCH: i64 = 4
+pub const MENU_TAG_CHECK_UPDATES: i64 = 5
+pub const MENU_TAG_UPDATE_HELPER: i64 = 6
+pub const MENU_TAG_UNINSTALL: i64 = 7
+pub const MENU_TAG_COFFEE: i64 = 8
+pub const MENU_TAG_ABOUT: i64 = 9
+pub const MENU_TAG_QUIT: i64 = 10
+pub const ONBOARDING_TAG_SLEEP: i64 = 20
+pub const ONBOARDING_TAG_ALWAYS_OFF: i64 = 21
+
 pub const TIP_SLEEP: str = "Turn LED off on sleep, restore on wake"
 pub const TIP_ALWAYS_OFF: str = "Keep LED off at all times"
-pub const TIP_DISABLED: str = "Let macOS control the LED"
+pub const TIP_MODE_NOT_INSTALLED: str = "Install the helper to change the LED mode"
+pub const TIP_MODE_NEEDS_UPGRADE: str = "Update the helper to change the LED mode"
+pub const TIP_MODE_NOT_RUNNING: str = "The helper is not running"
 pub const TIP_LAUNCH: str = "Start MagSleep automatically at login"
 pub const TIP_LAUNCH_UNAVAILABLE: str = "Move MagSleep.app to /Applications to use this"
 pub const TIP_NIGHT: str = "Keep the LED off from sunset to sunrise"
 pub const TIP_CHECK_UPDATES: str = "Check for a newer version now"
 pub const TIP_CHECK_UPDATES_UNAVAILABLE: str = "Updates are unavailable right now"
 pub const TIP_UPDATE_HELPER: str = "Reinstall the helper to match this version of MagSleep"
-pub const TIP_REPORT: str = "Open the GitHub issue tracker"
 pub const TIP_UNINSTALL: str = "Remove the helper and restore the LED to macOS"
 pub const TIP_ABOUT: str = "Version and helper status"
 pub const TIP_COFFEE: str = "Support the developer"
@@ -48,5 +60,4 @@ pub const ONBOARDING_CANCEL: str = "Cancel & Quit"
 
 pub const LAUNCH_PROMPT_KEY: str = "LaunchAtLoginPromptShown"
 pub const BUNDLE_ID: str = "com.magsleep.MagSleep"
-pub const ISSUES_URL: str = "https://github.com/realAbitbol/MagSleep/issues/new"
 pub const COFFEE_URL: str = magsleep.core.COFFEE_URL

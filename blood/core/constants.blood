@@ -11,21 +11,21 @@ pub const MAX_MESSAGE_BYTES: u64 = 4096
 pub const HELPER_VERSION_FILE_PATH: str = "/Library/Preferences/MagSleep/helper-version.txt"
 
 pub const CMD_MODE_SLEEP: str = "mode:sleep"
+pub const CMD_MODE_NIGHT_SCHEDULE: str = "mode:nightSchedule"
 pub const CMD_MODE_ALWAYS_OFF: str = "mode:alwaysOff"
-pub const CMD_ENABLE: str = "enable"
-pub const CMD_DISABLE: str = "disable"
-pub const CMD_NIGHT_SCHEDULE_ON: str = "nightschedule:on"
-pub const CMD_NIGHT_SCHEDULE_OFF: str = "nightschedule:off"
+pub const CMD_SUSPEND: str = "suspend"
 
 @derive(Copy, Eq, Show)
 pub enum OperationMode {
     Sleep
+    NightSchedule
     AlwaysOff
 }
 
 pub fn OperationMode.raw_value(mode: OperationMode) -> str {
     match mode {
         .Sleep => "sleep"
+        .NightSchedule => "nightSchedule"
         .AlwaysOff => "alwaysOff"
     }
 }
@@ -33,22 +33,29 @@ pub fn OperationMode.raw_value(mode: OperationMode) -> str {
 pub fn OperationMode.from_raw(raw: str) -> Option<OperationMode> {
     match raw {
         "sleep" => .Some(.Sleep)
+        "nightSchedule" => .Some(.NightSchedule)
         "alwaysOff" => .Some(.AlwaysOff)
         _ => .None
+    }
+}
+
+pub fn OperationMode.socket_command(mode: OperationMode) -> str {
+    match mode {
+        .Sleep => CMD_MODE_SLEEP
+        .NightSchedule => CMD_MODE_NIGHT_SCHEDULE
+        .AlwaysOff => CMD_MODE_ALWAYS_OFF
     }
 }
 
 @derive(Copy, Eq, Show)
 pub struct DaemonConfig {
     pub mode: OperationMode = .Sleep
-    pub enabled: bool = true
-    pub night_schedule_enabled: bool = false
 }
 
 pub fn DaemonConfig.default() -> DaemonConfig {
     DaemonConfig {}
 }
 
-pub fn DaemonConfig.new(mode: OperationMode, enabled: bool, night_schedule_enabled: bool) -> DaemonConfig {
-    DaemonConfig { mode: mode, enabled: enabled, night_schedule_enabled: night_schedule_enabled }
+pub fn DaemonConfig.new(mode: OperationMode) -> DaemonConfig {
+    DaemonConfig { mode: mode }
 }

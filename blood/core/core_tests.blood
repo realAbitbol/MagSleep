@@ -7,84 +7,69 @@ priv fn ct_temp_path(prefix: str) -> str needs { PosixSys } {
 test "config default and command transitions" {
     let d = DaemonConfig.default()
     assert d.mode == .Sleep
-    assert d.enabled
-    assert !d.night_schedule_enabled
 
-    let c1 = DaemonConfig.new(.AlwaysOff, false, true)
+    let c1 = DaemonConfig.new(.AlwaysOff)
     assert c1.apply(CMD_MODE_SLEEP)
     assert c1.mode == .Sleep
-    assert c1.enabled
 
-    let c2 = DaemonConfig.new(.Sleep, false, false)
-    assert c2.apply(CMD_MODE_ALWAYS_OFF)
-    assert c2.mode == .AlwaysOff
-    assert c2.enabled
+    let c2 = DaemonConfig.new(.Sleep)
+    assert c2.apply(CMD_MODE_NIGHT_SCHEDULE)
+    assert c2.mode == .NightSchedule
 
-    let c3 = DaemonConfig.new(.Sleep, false, false)
-    assert c3.apply(CMD_ENABLE)
-    assert c3.enabled
+    let c3 = DaemonConfig.new(.NightSchedule)
+    assert c3.apply(CMD_MODE_ALWAYS_OFF)
+    assert c3.mode == .AlwaysOff
 
-    let c4 = DaemonConfig.new(.Sleep, true, false)
-    assert c4.apply(CMD_DISABLE)
-    assert !c4.enabled
+    let c4 = DaemonConfig.new(.AlwaysOff)
+    assert c4.apply(CMD_MODE_SLEEP)
+    assert c4.mode == .Sleep
 
-    let c5 = DaemonConfig.default()
-    assert c5.apply(CMD_NIGHT_SCHEDULE_ON)
-    assert c5.night_schedule_enabled
-    assert c5.apply(CMD_NIGHT_SCHEDULE_OFF)
-    assert !c5.night_schedule_enabled
-
-    let c6 = DaemonConfig.new(.AlwaysOff, true, false)
+    let c6 = DaemonConfig.new(.AlwaysOff)
     assert !c6.apply("bogus-command")
     assert c6.mode == .AlwaysOff
-    assert c6.enabled
 }
 
 test "config apply rejects whitespace and case variants" {
     for command in [" mode:sleep", "mode:sleep ", "mode:sleep\n", "\tmode:sleep\t", " mode:alwaysOff "] {
-        let c = DaemonConfig.new(.AlwaysOff, true, false)
+        let c = DaemonConfig.new(.AlwaysOff)
         assert !c.apply(command)
         assert c.mode == .AlwaysOff
-        assert c.enabled
     }
-    for command in ["Mode:Sleep", "MODE:SLEEP", "Mode:AlwaysOff", "Enable", "DISABLE", "EnAbLe"] {
-        let c = DaemonConfig.new(.Sleep, true, false)
+    for command in ["Mode:Sleep", "MODE:SLEEP", "Mode:AlwaysOff", "Enable", "DISABLE", "EnAbLe", "disabled"] {
+        let c = DaemonConfig.new(.Sleep)
         assert !c.apply(command)
         assert c.mode == .Sleep
-        assert c.enabled
     }
-    let empty = DaemonConfig.new(.AlwaysOff, false, false)
+    let empty = DaemonConfig.new(.AlwaysOff)
     assert !empty.apply("")
     assert empty.mode == .AlwaysOff
-    assert !empty.enabled
 }
 
 test "config plist decode accepts valid shapes and ignores unknown keys" {
-    let valid = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>mode</key><string>alwaysOff</string>\n<key>enabled</key><false/>\n</dict></plist>"
-    let decoded = decode_config(valid) ?? DaemonConfig.default()
-    assert decoded.mode == .AlwaysOff
-    assert !decoded.enabled
-    assert !decoded.night_schedule_enabled
+    let legacy_disabled = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>mode</key><string>alwaysOff</string>\n<key>enabled</key><false/>\n</dict></plist>"
+    let decoded = decode_config(legacy_disabled) ?? DaemonConfig.default()
+    assert decoded.mode == .Sleep
 
     let with_night = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict><key>mode</key><string>sleep</string><key>enabled</key><true/><key>nightScheduleEnabled</key><true/><key>futureFeature</key><string>whatever</string></dict></plist>"
     let decoded2 = decode_config(with_night) ?? DaemonConfig.default()
-    assert decoded2.mode == .Sleep
-    assert decoded2.enabled
-    assert decoded2.night_schedule_enabled
+    assert decoded2.mode == .NightSchedule
 
     let unknown = "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict>\n<key>future</key><dict><key>mode</key><string>alwaysOff</string></dict>\n<key>mode</key><string>alwaysOff</string>\n<key>enabled</key><true/>\n</dict></plist>"
     let decoded3 = decode_config(unknown) ?? DaemonConfig.default()
     assert decoded3.mode == .AlwaysOff
-    assert decoded3.enabled
+
+    let current = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>nightSchedule</string></dict></plist>"
+    let decoded4 = decode_config(current) ?? DaemonConfig.default()
+    assert decoded4.mode == .NightSchedule
 }
 
-test "config plist decode rejects corrupt, missing keys, unknown mode and bad types" {
+test "config plist decode rejects corrupt, missing mode, unknown mode and bad types" {
     assert decode_config("garbage").is_none()
     assert decode_config("").is_none()
     let unknown_mode = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>lavaLamp</string><key>enabled</key><true/></dict></plist>"
     assert decode_config(unknown_mode).is_none()
-    let missing_enabled = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>sleep</string></dict></plist>"
-    assert decode_config(missing_enabled).is_none()
+    let missing_mode = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>enabled</key><true/></dict></plist>"
+    assert decode_config(missing_mode).is_none()
     let bad_enabled_int = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><integer>1</integer></dict></plist>"
     assert decode_config(bad_enabled_int).is_none()
     let bad_enabled_str = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><string>false</string></dict></plist>"
@@ -93,26 +78,22 @@ test "config plist decode rejects corrupt, missing keys, unknown mode and bad ty
     assert decode_config(bad_mode).is_none()
     let bad_night = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>sleep</string><key>enabled</key><true/><key>nightScheduleEnabled</key><string>yes</string></dict></plist>"
     assert decode_config(bad_night).is_none()
+    let disabled_mode = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>disabled</string></dict></plist>"
+    assert decode_config(disabled_mode).is_none()
 }
 
 test "config plist decode accepts spaced booleans comments PIs and CDATA" {
     let spaced = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><true /><key>nightScheduleEnabled</key><false /></dict></plist>"
     let decoded = decode_config(spaced) ?? DaemonConfig.default()
     assert decoded.mode == .AlwaysOff
-    assert decoded.enabled
-    assert !decoded.night_schedule_enabled
 
     let commented = "<?xml version=\"1.0\"?>\n<!-- a <dict> in a comment > with <dict> -->\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n<!-- > comment between entries -->\n<key>future</key>\n<dict><!-- > <dict> --><key>x</key><string>a > b</string></dict>\n<key>mode</key><string>sleep</string>\n<key>enabled</key><true />\n<key>nightScheduleEnabled</key><true />\n</dict>\n</plist>"
     let decoded_comment = decode_config(commented) ?? DaemonConfig.default()
-    assert decoded_comment.mode == .Sleep
-    assert decoded_comment.enabled
-    assert decoded_comment.night_schedule_enabled
+    assert decoded_comment.mode == .NightSchedule
 
     let special = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>future</key><dict><?pi > with > markers?><key>raw</key><![CDATA[<dict> > <string>not xml</string>]]></dict><key>extra</key><![CDATA[ignored > value]]><key>mode</key><string>alwaysOff</string><key>enabled</key><true/><key>nightScheduleEnabled</key><false/></dict></plist>"
     let decoded_special = decode_config(special) ?? DaemonConfig.default()
     assert decoded_special.mode == .AlwaysOff
-    assert decoded_special.enabled
-    assert !decoded_special.night_schedule_enabled
 
     let bad_spacing = "<?xml version=\"1.0\"?><plist><dict><key>mode</key><string>sleep</string><key>enabled</key><true / ></dict></plist>"
     assert decode_config(bad_spacing).is_none()
@@ -125,29 +106,24 @@ test "config plist decode accepts spaced booleans comments PIs and CDATA" {
 }
 
 test "config plist round trip" {
-    let config = DaemonConfig.new(.AlwaysOff, false, true)
+    let config = DaemonConfig.new(.AlwaysOff)
     let encoded = encode_config(config)
     assert encoded.contains("<key>mode</key>\n\t<string>alwaysOff</string>")
-    assert encoded.contains("<key>enabled</key>\n\t<false/>")
+    assert !encoded.contains("nightScheduleEnabled")
+    assert !encoded.contains("enabled")
     let decoded = decode_config(encoded) ?? DaemonConfig.default()
     assert decoded.mode == .AlwaysOff
-    assert !decoded.enabled
-    assert decoded.night_schedule_enabled
 }
 
 test "config file store load and fallback" {
     provide { PosixSys } {
         let path = ct_temp_path("mgs-config")
         assert ConfigStore.load(path).mode == .Sleep
-        assert ConfigStore.load(path).enabled
         assert write_file_text(path, "garbage")
         assert ConfigStore.load(path).mode == .Sleep
-        assert ConfigStore.load(path).enabled
-        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff, false, true))
+        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff))
         let loaded = ConfigStore.load(path)
         assert loaded.mode == .AlwaysOff
-        assert !loaded.enabled
-        assert loaded.night_schedule_enabled
         assert unlink_raw(path)
     }
 }
@@ -168,13 +144,11 @@ test "config store save is atomic and does not follow symlink targets" {
         assert write_file_text(legacy_victim, "LEGACY")
         assert symlink_raw(legacy_victim, legacy_tmp)
 
-        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff, false, true))
+        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff))
         assert (read_file_text(victim) ?? "") == "KEEP"
         assert (read_file_text(legacy_victim) ?? "") == "LEGACY"
         let loaded = ConfigStore.load(path)
         assert loaded.mode == .AlwaysOff
-        assert !loaded.enabled
-        assert loaded.night_schedule_enabled
         let st = stat_path(path) ?? Stat.zero()
         assert (st.mode & 0o777) == 0o644
         let entries = std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>()
@@ -184,26 +158,22 @@ test "config store save is atomic and does not follow symlink targets" {
 }
 
 test "LED target precedence matrix" {
-    let disabled = DaemonConfig.new(.AlwaysOff, false, true)
-    assert led_target_color(disabled, true, true, true) == .System
-    assert led_target_color(disabled, false, false, false) == .System
-
-    let sleep = DaemonConfig.new(.Sleep, true, false)
+    let sleep = DaemonConfig.new(.Sleep)
     assert led_target_color(sleep, true, false, false) == .Off
     assert led_target_color(sleep, false, true, false) == .Off
     assert led_target_color(sleep, false, false, false) == .System
     assert led_target_color(sleep, true, true, false) == .Off
+    assert led_target_color(sleep, false, false, true) == .System
 
-    let always = DaemonConfig.new(.AlwaysOff, true, false)
+    let always = DaemonConfig.new(.AlwaysOff)
     assert led_target_color(always, true, false, false) == .Off
     assert led_target_color(always, false, false, false) == .Off
+    assert led_target_color(always, false, false, true) == .Off
 
-    let night_sched = DaemonConfig.new(.Sleep, true, true)
+    let night_sched = DaemonConfig.new(.NightSchedule)
     assert led_target_color(night_sched, false, false, true) == .Off
     assert led_target_color(night_sched, false, false, false) == .System
-    assert led_target_color(sleep, false, false, true) == .System
-    let always_night = DaemonConfig.new(.AlwaysOff, true, true)
-    assert led_target_color(always_night, false, false, true) == .Off
+    assert led_target_color(night_sched, true, true, false) == .System
 }
 
 test "SMC layout and pure conversions" {
@@ -250,7 +220,7 @@ test "socket protocol request and response round trips" {
     assert parsed.id == "abc-123"
     assert parsed.cmd == CMD_MODE_SLEEP
 
-    let config = DaemonConfig.new(.AlwaysOff, true, true)
+    let config = DaemonConfig.new(.NightSchedule)
     let response = SocketResponse { id: "abc-123", ok: true, config: .Some(config), error: .None }
     let rline = response.encode_line()
     let rparsed = SocketResponse.parse_line(rline) ?? SocketResponse { id: "", ok: false, config: .None, error: .None }
@@ -259,9 +229,7 @@ test "socket protocol request and response round trips" {
     assert rparsed.error.is_none()
     match rparsed.config {
         .Some(c) => {
-            assert c.mode == .AlwaysOff
-            assert c.enabled
-            assert c.night_schedule_enabled
+            assert c.mode == .NightSchedule
         }
         .None => assert false,
     }
@@ -333,12 +301,13 @@ test "constants and LED status strings" {
     assert MAX_MESSAGE_BYTES == 4096
     assert COFFEE_URL == "https://ko-fi.com/realabitbol"
     assert OperationMode.raw_value(.Sleep) == "sleep"
+    assert OperationMode.raw_value(.NightSchedule) == "nightSchedule"
     assert OperationMode.raw_value(.AlwaysOff) == "alwaysOff"
-    assert describe_led_status(false, false, false, .Sleep) == "not installed"
-    assert describe_led_status(true, false, false, .Sleep) == "helper not running"
-    assert describe_led_status(true, true, false, .Sleep) == "disabled (macOS control)"
-    assert describe_led_status(true, true, true, .Sleep) == "sleep mode"
-    assert describe_led_status(true, true, true, .AlwaysOff) == "always off"
+    assert describe_led_status(false, false, .Sleep) == "not installed"
+    assert describe_led_status(true, false, .Sleep) == "helper not running"
+    assert describe_led_status(true, true, .Sleep) == "sleep mode"
+    assert describe_led_status(true, true, .NightSchedule) == "night schedule"
+    assert describe_led_status(true, true, .AlwaysOff) == "always off"
 }
 
 priv extern service SmcLayoutProbe {

@@ -38,24 +38,6 @@ pub fn confirm_uninstall() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Are
     confirm_alert(UNINSTALL_TITLE, UNINSTALL_INFO, "Uninstall", "Cancel")
 }
 
-pub fn percent_encode(text: str) -> str {
-    let out = std.text.Builder.with_capacity(text.len() + 32)
-    for i in 0..text.len() {
-        let c = text.byte(i)
-        let unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-            || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~'
-        if unreserved {
-            out.push_byte(c)
-        } else {
-            let hex = "0123456789ABCDEF"
-            out.push_byte('%')
-            out.push_byte(hex.byte((c >> 4).to_u64()))
-            out.push_byte(hex.byte((c & 0x0f).to_u64()))
-        }
-    }
-    out.finish()
-}
-
 
 pub fn start_install_operation(
     mut state: AppContext,
@@ -164,16 +146,12 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
         state.installed = result.installed
         state.loaded = result.loaded
         if !result.installed {
-            state.enabled = false
             state.mode = .Sleep
-            state.night_schedule = false
             state.needs_upgrade = false
             state.upgrade_known = false
             state.helper_is_current = false
         } else if result.has_config {
-            state.enabled = result.enabled
             state.mode = result.mode
-            state.night_schedule = result.night_schedule
         }
         if result.upgrade_evaluated {
             if result.upgrade_known {
@@ -216,16 +194,10 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
         return state
     }
     if result.op == 4 {
-        let kind = state.pending_command_kind
         state.is_command_pending = false
-        state.pending_command_kind = 0
         if result.command_ok {
             if result.has_ack {
-                let ack = magsleep.core.DaemonConfig {
-                    mode: result.ack_mode,
-                    enabled: result.ack_enabled,
-                    night_schedule_enabled: result.ack_night,
-                }
+                let ack = magsleep.core.DaemonConfig { mode: result.ack_mode }
                 state = apply_config_ack(mut state, .Some(ack))
             }
             state = apply_menu_state(mut state)
@@ -234,16 +206,12 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
         let raw_detail = result.error_text()
         let detail = if raw_detail.len() > 0 { raw_detail } else { "the helper rejected the request" }
         set_error_text(mut state, detail)
-        if kind == 1 {
-            if state.installed && !state.loaded {
-                if show_reconnect_prompt() {
-                    return start_install_operation(mut state, false, false, .Sleep)
-                }
-            } else {
-                show_error("Failed to set the LED mode: $detail")
+        if state.installed && !state.loaded {
+            if show_reconnect_prompt() {
+                return start_install_operation(mut state, false, false, .Sleep)
             }
         } else {
-            show_error("Failed to toggle night schedule: $detail")
+            show_error("Failed to set the LED mode: $detail")
         }
         return start_background_refresh(mut state, false, false)
     }
@@ -304,7 +272,7 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
                     .Err(_) => {}
                 }
             }
-            let cmd = if chosen == .Sleep { magsleep.core.CMD_MODE_SLEEP } else { magsleep.core.CMD_MODE_ALWAYS_OFF }
+            let cmd = chosen.socket_command()
             let (sent, err, ack) = send_command_with_config(cmd)
             if sent {
                 state = refresh_state(mut state, false)
@@ -376,7 +344,7 @@ pub fn start_background_refresh(mut state: AppContext, eval_upgrade: bool, recov
     state
 }
 
-pub fn start_background_command(mut state: AppContext, command: str, kind: u32) -> bool needs {
+pub fn start_background_command(mut state: AppContext, command: str) -> bool needs {
     magsleep.core.PosixSys,
     std.mem.Arena,
     BackgroundOps,
@@ -385,10 +353,8 @@ pub fn start_background_command(mut state: AppContext, command: str, kind: u32) 
         return false
     }
     state.is_command_pending = true
-    state.pending_command_kind = kind
-    if !BackgroundOps.start(state.state_addr, 4, command, kind) {
+    if !BackgroundOps.start(state.state_addr, 4, command, 1) {
         state.is_command_pending = false
-        state.pending_command_kind = 0
         return false
     }
     true
@@ -477,7 +443,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ViewRaw.view_set_frame(sleep_button, objc.CgRect.new(24.0, 252.0, 210.0, 64.0))
     ControlRaw.control_set_button_type(sleep_button, 1)
     ControlRaw.control_set_bezel_style(sleep_button, 1)
-    AppKitRaw.item_set_tag(sleep_button, 20)
+    AppKitRaw.item_set_tag(sleep_button, ONBOARDING_TAG_SLEEP)
     ControlRaw.control_set_state(sleep_button, 1)
     ViewRaw.view_add_subview(content, sleep_button)
 
@@ -490,7 +456,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ViewRaw.view_set_frame(always_button, objc.CgRect.new(246.0, 252.0, 210.0, 64.0))
     ControlRaw.control_set_button_type(always_button, 1)
     ControlRaw.control_set_bezel_style(always_button, 1)
-    AppKitRaw.item_set_tag(always_button, 21)
+    AppKitRaw.item_set_tag(always_button, ONBOARDING_TAG_ALWAYS_OFF)
     ControlRaw.control_set_state(always_button, 0)
     ViewRaw.view_add_subview(content, always_button)
 
@@ -575,7 +541,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
 }
 
 pub fn onboarding_mode_action(mut state: AppContext, tag: i64) -> AppContext needs { ControlRaw } {
-    state.onboarding_mode = if tag == 21 { .AlwaysOff } else { .Sleep }
+    state.onboarding_mode = if tag == ONBOARDING_TAG_ALWAYS_OFF { .AlwaysOff } else { .Sleep }
     if state.onboarding_sleep_button.some() {
         ControlRaw.control_set_state(state.onboarding_sleep_button, if state.onboarding_mode == .Sleep { 1 } else { 0 })
     }
@@ -629,7 +595,7 @@ pub fn onboarding_should_close(state: AppContext) -> u8 {
     if state.onboarding_allows_close { 1u8 } else { 0u8 }
 }
 
-pub fn apply_led_mode(mut state: AppContext, mode: magsleep.core.LEDMode) -> AppContext needs {
+pub fn apply_led_mode(mut state: AppContext, mode: magsleep.core.OperationMode) -> AppContext needs {
     magsleep.core.PosixSys,
     AppKitRaw,
     ButtonRaw,
@@ -643,16 +609,16 @@ pub fn apply_led_mode(mut state: AppContext, mode: magsleep.core.LEDMode) -> App
     BackgroundOps,
 } {
     if !state.installed {
-        if mode == .Disabled {
-            return state
-        }
         return show_onboarding(mut state)
+    }
+    if !state.loaded || state.needs_upgrade {
+        return state
     }
     if state.is_command_pending || state.is_installing || state.is_refreshing {
         return state
     }
-    let cmd = magsleep.core.LEDMode.socket_command(mode)
-    if !start_background_command(mut state, cmd, 1) {
+    let cmd = mode.socket_command()
+    if !start_background_command(mut state, cmd) {
         show_error("Failed to set the LED mode: the helper request could not start")
         return state
     }
@@ -673,16 +639,16 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
     objc.Runtime,
     BackgroundOps,
 } {
-    if tag == 1 {
+    if tag == MENU_TAG_SLEEP {
         return apply_led_mode(mut state, .Sleep)
     }
-    if tag == 2 {
+    if tag == MENU_TAG_NIGHT {
+        return apply_led_mode(mut state, .NightSchedule)
+    }
+    if tag == MENU_TAG_ALWAYS_OFF {
         return apply_led_mode(mut state, .AlwaysOff)
     }
-    if tag == 3 {
-        return apply_led_mode(mut state, .Disabled)
-    }
-    if tag == 4 {
+    if tag == MENU_TAG_LAUNCH {
         if !state.can_manage_launch_at_login {
             show_error("Move MagSleep.app to /Applications to use Launch at Login.")
             return state
@@ -698,44 +664,19 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         }
         return apply_menu_state(mut state)
     }
-    if tag == 5 {
-        if !state.loaded {
-            show_error("Failed to toggle night schedule: helper is not running.")
-            return state
-        }
-        if state.is_command_pending || state.is_installing || state.is_refreshing {
-            return state
-        }
-        let target = !state.night_schedule
-        let cmd = if target { magsleep.core.CMD_NIGHT_SCHEDULE_ON } else { magsleep.core.CMD_NIGHT_SCHEDULE_OFF }
-        if !start_background_command(mut state, cmd, 2) {
-            show_error("Failed to toggle night schedule: the helper request could not start")
-            return state
-        }
-        return state
-    }
-    if tag == 6 {
+    if tag == MENU_TAG_CHECK_UPDATES {
         if state.update_controller.some() {
             SparkleRaw.check_for_updates(state.update_controller, .None)
         }
         return state
     }
-    if tag == 7 {
+    if tag == MENU_TAG_UPDATE_HELPER {
         if !state.needs_upgrade || state.is_installing || state.waiting_for_daemon {
             return state
         }
         return start_install_operation(mut state, false, false, .Sleep)
     }
-    if tag == 8 {
-        let version = app_version()
-        let rev = match read_installed_revision() { .Some(r) => r, .None => "not installed" }
-        let running = if state.loaded { "true" } else { "false" }
-        let body = "**App version:** $version\n**Helper revision:** $rev\n**Helper running:** $running\n\n## What happened?\n\n\n## What did you expect?\n\n"
-        let url = "${ISSUES_URL}?title=${percent_encode("MagSleep $version — ")}&body=${percent_encode(body)}"
-        open_url(url)
-        return state
-    }
-    if tag == 9 {
+    if tag == MENU_TAG_UNINSTALL {
         if state.is_installing || state.waiting_for_daemon {
             return state
         }
@@ -744,7 +685,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         }
         return start_uninstall_operation(mut state)
     }
-    if tag == 10 {
+    if tag == MENU_TAG_ABOUT {
         let version = app_version()
         let helper_status: str = if !state.installed {
             "not installed"
@@ -767,11 +708,11 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         }
         return state
     }
-    if tag == 11 {
+    if tag == MENU_TAG_COFFEE {
         open_url(magsleep.core.COFFEE_URL)
         return state
     }
-    if tag == 12 {
+    if tag == MENU_TAG_QUIT {
         terminate_app()
         return state
     }
@@ -822,6 +763,10 @@ pub fn finish_startup_after_refresh(mut state: AppContext) -> AppContext needs {
                 }
             }
         }
+    }
+    if state.installed && state.loaded && !state.needs_upgrade && !state.is_installing && !state.is_command_pending {
+        // Re-activate after a previous Quit suspended the helper and restored the LED.
+        let _ = start_background_command(mut state, state.mode.socket_command())
     }
     state = apply_menu_state(mut state)
     state
@@ -889,16 +834,12 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
         match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
             .Some(config) => {
                 state.mode = config.mode
-                state.enabled = config.enabled
-                state.night_schedule = config.night_schedule_enabled
             }
             .None => {}
         }
     }
     if !state.installed {
-        state.enabled = false
         state.mode = .Sleep
-        state.night_schedule = false
         state = show_onboarding(mut state)
         return state
     }

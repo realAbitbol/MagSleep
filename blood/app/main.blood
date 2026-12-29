@@ -20,8 +20,6 @@ pub extern service AppCallbacks {
     fn set_mode_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
     @c_symbol("ms_turn_off_impl")
     fn turn_off_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
-    @c_symbol("ms_turn_on_impl")
-    fn turn_on_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
     @c_symbol("ms_get_status_impl")
     fn get_status_impl() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>;
     @c_symbol("ms_get_details_impl")
@@ -81,12 +79,10 @@ pub fn status_work(ctx_ptr: std.ffi.Ptr<u8>) {
         let job_ptr = std.ffi.MutPtr.from_raw<StatusJob>(ctx_ptr.raw())
         let job = job_ptr.read()
         let updated = job
-        let (installed, running, enabled, mode, night, current) = helper_status_details()
+        let (installed, running, mode, current) = helper_status_details()
         updated.installed = installed
         updated.running = running
-        updated.enabled = enabled
         updated.mode = mode
-        updated.night_schedule = night
         match current {
             .Some(value) => {
                 updated.current_known = true
@@ -95,7 +91,7 @@ pub fn status_work(ctx_ptr: std.ffi.Ptr<u8>) {
             .None => {}
         }
         if job.kind == 1 {
-            let description = magsleep.core.describe_led_status(installed, running, enabled, mode)
+            let description = magsleep.core.describe_led_status(installed, running, mode)
             updated.set_text(description)
         }
         job_ptr.write(updated)
@@ -224,9 +220,7 @@ pub fn background_work(ctx_ptr: std.ffi.Ptr<u8>) {
                 match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
                     .Some(config) => {
                         updated.has_config = true
-                        updated.enabled = config.enabled
                         updated.mode = config.mode
-                        updated.night_schedule = config.night_schedule_enabled
                     }
                     .None => {}
                 }
@@ -253,9 +247,7 @@ pub fn background_work(ctx_ptr: std.ffi.Ptr<u8>) {
                 match ack {
                     .Some(config) => {
                         updated.has_ack = true
-                        updated.ack_enabled = config.enabled
                         updated.ack_mode = config.mode
-                        updated.ack_night = config.night_schedule_enabled
                     }
                     .None => {}
                 }
@@ -441,6 +433,11 @@ pub fn app_finished(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _notification: st
 
 @c_fn("ms_app_should_terminate")
 pub fn app_should_terminate(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> i64 {
+    provide { std.Unsafe, magsleep.core.PosixSys } {
+        if magsleep.core.path_exists(magsleep.core.SOCKET_PATH) {
+            let _ = send_command(magsleep.core.CMD_SUSPEND)
+        }
+    }
     1
 }
 
@@ -610,14 +607,6 @@ pub fn turn_off_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ff
     }
 }
 
-@c_fn("ms_turn_on_impl")
-pub fn turn_on_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
-    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
-        let self_h = ObjH.from_raw(this.raw())
-        ptr_from_obj(turn_on_command(self_h))
-    }
-}
-
 @c_fn("ms_get_status_impl")
 pub fn get_status_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
     provide { std.Unsafe } {
@@ -670,8 +659,6 @@ fn register_one_class(
         register_method_ptr_zero(mut builder, method_name, AppCallbacks.set_mode_impl(), types)
     } else if kind == 6 {
         register_method_ptr_zero(mut builder, method_name, AppCallbacks.turn_off_impl(), types)
-    } else if kind == 7 {
-        register_method_ptr_zero(mut builder, method_name, AppCallbacks.turn_on_impl(), types)
     } else if kind == 8 {
         register_method_ptr_zero(mut builder, method_name, AppCallbacks.get_status_impl(), types)
     } else if kind == 9 {
@@ -748,10 +735,9 @@ fn register_app_classes() -> bool needs { objc.Runtime, objc.ClassRuntime, std.m
     let ok4 = true
     let ok5 = register_one_class("NSScriptCommand", "SetLEDModeCommand", false, "performDefaultImplementation", "@@:", 5)
     let ok6 = register_one_class("NSScriptCommand", "TurnLEDOffCommand", false, "performDefaultImplementation", "@@:", 6)
-    let ok7 = register_one_class("NSScriptCommand", "TurnLEDOnCommand", false, "performDefaultImplementation", "@@:", 7)
     let ok8 = register_one_class("NSScriptCommand", "GetLEDStatusCommand", false, "performDefaultImplementation", "@@:", 8)
     let ok9 = register_one_class("NSScriptCommand", "GetLEDStatusDetailsCommand", false, "performDefaultImplementation", "@@:", 9)
-    ok1 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9
+    ok1 && ok3 && ok4 && ok5 && ok6 && ok8 && ok9
 }
 
 fn single_instance_is_secondary() -> bool needs { FoundationRaw, AppObjCRaw, std.mem.Arena } {

@@ -1,10 +1,6 @@
 namespace magsleep.app
 
 
-test "percent encode escapes reserved bytes" {
-    assert percent_encode("a b/?") == "a%20b%2F%3F"
-}
-
 test "failure message includes installer stderr detail" {
     provide { FoundationRaw, std.mem.Arena } {
         let base = AppContext {}

@@ -4,7 +4,7 @@
 
 ```
 MagSleep/
-├── workspace.blood            # Blood workspace manifest (toolchain 0.0.25)
+├── workspace.blood            # Blood workspace manifest (toolchain 0.0.26)
 ├── package.lock               # Locked dependency metadata
 ├── blood/
 │   ├── core/                  # magsleep.core shared library + sibling tests
@@ -45,7 +45,7 @@ MagSleep/
 - `helper_manager.blood` — socket command wrappers (with daemon config ack), privileged scripts, connection confirmation, status details, retained app log.
 - `applescript.blood` — status/details payload model and safe AppleScript command logic.
 - `ui_copy.blood` — exact titles, tooltips and dialog copy.
-- Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood`, `state_tests.blood` (11 tests: state/status precedence, cancellation, AppleScript status record, menu image visibility, menu wiring, helper install args, percent-encoding, error detail).
+- Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood`, `state_tests.blood` (11 tests: state/status precedence, cancellation, AppleScript status record, menu image visibility, menu ordering, removed items, helper install args, error detail).
 
 **`blood/tools/verify-key` (`magsleep.verify_key`, entry `magsleep.verify_key.main`):**
 - Verifies `SPARKLE_EDDSA_KEY` derives `SUPublicEDKey` from `packaging/Info.plist`; exit 1 with guidance on errors.
@@ -58,7 +58,7 @@ MagSleep/
 
 - `packaging/Info.plist` — bundle identity, `LSMinimumSystemVersion` 15.0, `SUFeedURL`, `SUPublicEDKey`, scripting keys, placeholders `MAGSLEEP_VERSION`/`MAGSLEEP_BUILD`.
 - `packaging/com.magsleep.helper.plist` — LaunchDaemon job.
-- `packaging/MagSleep.sdef` — AppleScript suite/classes (`SetLEDModeCommand`, `TurnLEDOffCommand`, `TurnLEDOnCommand`, `GetLEDStatusCommand`, `GetLEDStatusDetailsCommand`) and `LED status details` record.
+- `packaging/MagSleep.sdef` — AppleScript suite/classes (`SetLEDModeCommand`, `TurnLEDOffCommand`, `GetLEDStatusCommand`, `GetLEDStatusDetailsCommand`) and `LED status details` record.
 - `packaging/AppIcon.icns` — pre-generated static icon asset.
 - `scripts/build-app.sh` — Blood builds app/helper, fetches Sparkle, assembles/signs bundle, helper cdhash + LaunchDaemon plist SHA-256 pins, revision, build-info.
 - `scripts/fetch-sparkle.sh` — pinned Sparkle 2.10.0 download, SHA-256 check, cache `.build/sparkle`.

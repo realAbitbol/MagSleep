@@ -245,11 +245,11 @@ jobs:
       # Deterministic toolchain install: the installer script is pinned to an
       # immutable commit AND its SHA-256, the release archive is pinned by
       # SHA-256, and the installer re-verifies SHA256SUMS.txt before extracting.
-      - name: Install Blood 0.0.25
+      - name: Install Blood 0.0.26
         env:
-          BLOOD_VERSION: "0.0.25"
-          BLOOD_ARCHIVE_NAME: blood-0.0.25-macos-arm64.tar.gz
-          BLOOD_ARCHIVE_SHA256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+          BLOOD_VERSION: "0.0.26"
+          BLOOD_ARCHIVE_NAME: blood-0.0.26-macos-arm64.tar.gz
+          BLOOD_ARCHIVE_SHA256: d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
           BLOOD_INSTALLER_COMMIT: 427981f4d5a53da52eaa1f70b75170bd23c2de46
           BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
         run: |
@@ -297,8 +297,8 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           BLOOD_VERSION_OUTPUT="$(blood --version 2>&1)"
           printf '%s\n' "$BLOOD_VERSION_OUTPUT"
-          if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]0\.0\.25([[:space:]]|$) ]]; then
-            echo "error: expected Blood 0.0.25 exactly, got: $BLOOD_VERSION_OUTPUT" >&2
+          if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]0\.0\.26([[:space:]]|$) ]]; then
+            echo "error: expected Blood 0.0.26 exactly, got: $BLOOD_VERSION_OUTPUT" >&2
             exit 1
           fi
 

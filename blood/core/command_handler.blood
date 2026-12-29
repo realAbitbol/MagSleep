@@ -22,6 +22,17 @@ pub fn handle_command(
             new_config: .None,
         }
     }
+    if request.cmd == CMD_SUSPEND {
+        return SocketCommandOutcome {
+            response: SocketResponse {
+                id: request.id.clone(),
+                ok: true,
+                config: .Some(current_config),
+                error: .None,
+            },
+            new_config: .None,
+        }
+    }
     let (updated, applied) = apply_command(current_config, request.cmd)
     if !applied {
         return SocketCommandOutcome {

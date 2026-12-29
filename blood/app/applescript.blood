@@ -21,28 +21,21 @@ pub fn script_send_command_result(command: str) -> Result<(), str> needs { magsl
 pub fn set_mode_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
     let direct = match CommandRaw.direct_parameter(this_h) {
         .Some(value) => value
-        .None => return script_failure_obj(this_h, "Expected a mode: sleep, alwaysOff, or disabled.")
+        .None => return script_failure_obj(this_h, "Expected a mode: sleep, nightSchedule, or alwaysOff.")
     }
     let raw = objc_to_str(direct)
-    let mode = match magsleep.core.LEDMode.from_raw(raw) {
+    let mode = match magsleep.core.OperationMode.from_raw(raw) {
         .Some(m) => m
-        .None => return script_failure_obj(this_h, "Unknown mode '$raw'; expected sleep, alwaysOff, or disabled.")
+        .None => return script_failure_obj(this_h, "Unknown mode '$raw'; expected sleep, nightSchedule, or alwaysOff.")
     }
-    match script_send_command_result(magsleep.core.LEDMode.socket_command(mode)) {
+    match script_send_command_result(mode.socket_command()) {
         .Ok(_) => ObjH.zero()
         .Err(err) => script_failure_obj(this_h, err)
     }
 }
 
 pub fn turn_off_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
-    match script_send_command_result(magsleep.core.LEDMode.socket_command(.AlwaysOff)) {
-        .Ok(_) => ObjH.zero()
-        .Err(err) => script_failure_obj(this_h, err)
-    }
-}
-
-pub fn turn_on_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, CommandRaw, FoundationRaw, std.mem.Arena } {
-    match script_send_command_result(magsleep.core.LEDMode.socket_command(.Disabled)) {
+    match script_send_command_result(magsleep.core.OperationMode.AlwaysOff.socket_command()) {
         .Ok(_) => ObjH.zero()
         .Err(err) => script_failure_obj(this_h, err)
     }
@@ -50,7 +43,7 @@ pub fn turn_on_command(this_h: ObjH) -> ObjH needs { magsleep.core.PosixSys, Com
 
 pub fn get_status_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
     let details = helper_status_details()
-    let description = magsleep.core.describe_led_status(details.0, details.1, details.2, details.3)
+    let description = magsleep.core.describe_led_status(details.0, details.1, details.2)
     nsstring_or_empty(description)
 }
 
@@ -58,27 +51,21 @@ pub fn get_status_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRa
 pub struct StatusDetailsRecord {
     pub installed: bool
     pub running: bool
-    pub enabled: bool
     pub mode: magsleep.core.OperationMode
-    pub night_schedule: bool
     pub helper_up_to_date: Option<bool>
 }
 
 pub fn status_details_record(
     installed: bool,
     running: bool,
-    enabled: bool,
     mode: magsleep.core.OperationMode,
-    night: bool,
     current: Option<bool>,
 ) -> StatusDetailsRecord {
     let helper_up_to_date: Option<bool> = if installed { current } else { .None }
     StatusDetailsRecord {
         installed: installed,
         running: running,
-        enabled: enabled,
         mode: mode,
-        night_schedule: night,
         helper_up_to_date: helper_up_to_date,
     }
 }
@@ -89,9 +76,7 @@ pub struct StatusJob {
     pub kind: u32 = 0
     pub installed: bool = false
     pub running: bool = false
-    pub enabled: bool = false
     pub mode: magsleep.core.OperationMode = .Sleep
-    pub night_schedule: bool = false
     pub current_known: bool = false
     pub current: bool = false
     pub text_buf: [u8; 256] = [0; 256]
@@ -117,9 +102,7 @@ pub fn status_details_object(record: StatusDetailsRecord) -> ObjH needs { Founda
     let dict = FoundationRaw.dictionary(FoundationRaw.nsmutabledict())
     FoundationRaw.dict_set_object(dict, nsnumber_bool(record.installed), nsstring_static("installed"))
     FoundationRaw.dict_set_object(dict, nsnumber_bool(record.running), nsstring_static("running"))
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.enabled), nsstring_static("enabled"))
     FoundationRaw.dict_set_object(dict, nsstring_or_empty(record.mode.raw_value()), nsstring_static("mode"))
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.night_schedule), nsstring_static("nightSchedule"))
     match record.helper_up_to_date {
         .Some(is_current) => {
             FoundationRaw.dict_set_object(dict, nsnumber_bool(is_current), nsstring_static("helperUpToDate"))
@@ -130,13 +113,13 @@ pub fn status_details_object(record: StatusDetailsRecord) -> ObjH needs { Founda
 }
 
 pub fn get_status_details_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
-    let (installed, running, enabled, mode, night, current) = helper_status_details()
-    let record = status_details_record(installed, running, enabled, mode, night, current)
+    let (installed, running, mode, current) = helper_status_details()
+    let record = status_details_record(installed, running, mode, current)
     status_details_object(record)
 }
 
 pub fn status_details_from_job(job: StatusJob) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
-    let record = status_details_record(job.installed, job.running, job.enabled, job.mode, job.night_schedule, current)
+    let record = status_details_record(job.installed, job.running, job.mode, current)
     status_details_object(record)
 }

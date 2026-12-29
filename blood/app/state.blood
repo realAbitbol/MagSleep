@@ -16,18 +16,14 @@ pub struct BackgroundResult {
     pub installed: bool = false
     pub loaded: bool = false
     pub has_config: bool = false
-    pub enabled: bool = false
     pub mode: magsleep.core.OperationMode = .Sleep
-    pub night_schedule: bool = false
     pub upgrade_evaluated: bool = false
     pub upgrade_known: bool = false
     pub helper_is_current: bool = false
     pub needs_upgrade: bool = false
     pub command_ok: bool = false
     pub has_ack: bool = false
-    pub ack_enabled: bool = false
     pub ack_mode: magsleep.core.OperationMode = .Sleep
-    pub ack_night: bool = false
 }
 
 pub fn BackgroundResult.set_error(mut result: BackgroundResult, text: str) {
@@ -71,7 +67,6 @@ pub struct AppContext {
     pub version_item: ObjH = ObjH {}
     pub sleep_item: ObjH = ObjH {}
     pub always_off_item: ObjH = ObjH {}
-    pub disabled_item: ObjH = ObjH {}
     pub launch_item: ObjH = ObjH {}
     pub night_item: ObjH = ObjH {}
     pub check_updates_item: ObjH = ObjH {}
@@ -79,9 +74,7 @@ pub struct AppContext {
     pub uninstall_item: ObjH = ObjH {}
     pub installed: bool = false
     pub loaded: bool = false
-    pub enabled: bool = false
     pub mode: magsleep.core.OperationMode = .Sleep
-    pub night_schedule: bool = false
     pub is_installing: bool = false
     pub waiting_for_daemon: bool = false
     pub needs_upgrade: bool = false
@@ -92,7 +85,6 @@ pub struct AppContext {
     pub updates_available: bool = false
     pub is_refreshing: bool = false
     pub is_command_pending: bool = false
-    pub pending_command_kind: u32 = 0
     pub pending_startup: bool = false
     pub pending_recovery: bool = false
     pub onboarding_active: bool = false
@@ -125,6 +117,8 @@ pub struct AppContext {
     pub launch_tooltip_can_manage: bool = false
     pub updates_tooltip_set: bool = false
     pub updates_tooltip_available: bool = false
+    pub mode_tooltip_reason: u8 = 0
+    pub mode_tooltip_reason_valid: bool = false
 }
 
 pub fn set_error_text(mut state: AppContext, text: str) {
@@ -150,8 +144,6 @@ pub fn apply_config_ack(mut state: AppContext, config: Option<magsleep.core.Daem
     match config {
         .Some(cfg) => {
             state.mode = cfg.mode
-            state.enabled = cfg.enabled
-            state.night_schedule = cfg.night_schedule_enabled
         }
         .None => {}
     }
@@ -235,11 +227,9 @@ pub fn status_title(state: AppContext) -> str {
     if state.needs_upgrade {
         return "Helper update available"
     }
-    if !state.enabled {
-        return "Disabled"
-    }
     match state.mode {
         .Sleep => "Sleep Mode Active"
+        .NightSchedule => "Night Schedule Active"
         .AlwaysOff => "Always Off Active"
     }
 }
@@ -254,11 +244,9 @@ pub fn status_symbol(state: AppContext) -> str {
     if state.needs_upgrade {
         return "arrow.down.circle"
     }
-    if !state.enabled {
-        return "circle.slash"
-    }
     match state.mode {
         .Sleep => "moon.zzz"
+        .NightSchedule => "moon.stars"
         .AlwaysOff => "bolt.slash"
     }
 }
@@ -293,27 +281,45 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), bool> needs { ServiceMan
 pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, ButtonRaw, FoundationRaw, std.mem.Arena } {
     let actionable = !state.is_installing && !state.waiting_for_daemon && !state.is_refreshing && !state.is_command_pending
 
-    // Mode checkmarks.
-    if !state.enabled {
-        set_item_state(state.sleep_item, false)
-        set_item_state(state.always_off_item, false)
-        set_item_state(state.disabled_item, true)
+    // Exclusive operation mode checkmarks.
+    set_item_state(state.sleep_item, state.installed && state.mode == .Sleep)
+    set_item_state(state.night_item, state.installed && state.mode == .NightSchedule)
+    set_item_state(state.always_off_item, state.installed && state.mode == .AlwaysOff)
+
+    let mode_enabled = actionable && state.installed && state.loaded && !state.needs_upgrade
+    set_item_enabled(state.sleep_item, mode_enabled)
+    set_item_enabled(state.night_item, mode_enabled)
+    set_item_enabled(state.always_off_item, mode_enabled)
+    let mode_reason: u8 = if !state.installed {
+        1
+    } else if state.needs_upgrade {
+        2
+    } else if !state.loaded {
+        3
     } else {
-        set_item_state(state.disabled_item, false)
-        match state.mode {
-            .Sleep => {
-                set_item_state(state.sleep_item, true)
-                set_item_state(state.always_off_item, false)
-            }
-            .AlwaysOff => {
-                set_item_state(state.sleep_item, false)
-                set_item_state(state.always_off_item, true)
-            }
-        }
+        0
     }
-    set_item_enabled(state.sleep_item, actionable)
-    set_item_enabled(state.always_off_item, actionable)
-    set_item_enabled(state.disabled_item, actionable)
+    if !state.mode_tooltip_reason_valid || state.mode_tooltip_reason != mode_reason {
+        if mode_reason == 1 {
+            AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_MODE_NOT_INSTALLED))
+            AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_MODE_NOT_INSTALLED))
+            AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_MODE_NOT_INSTALLED))
+        } else if mode_reason == 2 {
+            AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_MODE_NEEDS_UPGRADE))
+            AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_MODE_NEEDS_UPGRADE))
+            AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_MODE_NEEDS_UPGRADE))
+        } else if mode_reason == 3 {
+            AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
+            AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
+            AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
+        } else {
+            AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_SLEEP))
+            AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_NIGHT))
+            AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_ALWAYS_OFF))
+        }
+        state.mode_tooltip_reason = mode_reason
+        state.mode_tooltip_reason_valid = true
+    }
 
     set_item_state(state.launch_item, state.launches_at_login)
     set_item_enabled(state.launch_item, state.can_manage_launch_at_login)
@@ -323,9 +329,6 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
         state.launch_tooltip_set = true
         state.launch_tooltip_can_manage = state.can_manage_launch_at_login
     }
-
-    set_item_state(state.night_item, state.night_schedule)
-    set_item_enabled(state.night_item, state.loaded && state.enabled && actionable)
 
     set_item_hidden(state.update_helper_item, !state.needs_upgrade)
     set_item_enabled(state.update_helper_item, state.needs_upgrade && actionable)
@@ -380,9 +383,7 @@ pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { 
     state.installed = helper_files_present()
     if !state.installed {
         state.loaded = false
-        state.enabled = false
         state.mode = .Sleep
-        state.night_schedule = false
         state.needs_upgrade = false
         state.upgrade_known = false
         state.helper_is_current = false
@@ -390,8 +391,6 @@ pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { 
         match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
             .Some(config) => {
                 state.mode = config.mode
-                state.enabled = config.enabled
-                state.night_schedule = config.night_schedule_enabled
             }
             .None => {}
         }
@@ -423,14 +422,10 @@ pub fn refresh_state_quiet(mut state: AppContext) -> AppContext needs { magsleep
     let launches_now = launch_at_login_enabled()
     let config_changed = false
     let new_mode = state.mode
-    let new_enabled = state.enabled
-    let new_night = state.night_schedule
     match config_now {
         .Some(config) => {
             new_mode = config.mode
-            new_enabled = config.enabled
-            new_night = config.night_schedule_enabled
-            config_changed = config.mode != state.mode || config.enabled != state.enabled || config.night_schedule_enabled != state.night_schedule
+            config_changed = config.mode != state.mode
         }
         .None => {}
     }
@@ -444,17 +439,13 @@ pub fn refresh_state_quiet(mut state: AppContext) -> AppContext needs { magsleep
     state.installed = installed_now
     state.loaded = loaded_now
     if !installed_now {
-        state.enabled = false
         state.mode = .Sleep
-        state.night_schedule = false
         state.needs_upgrade = false
         state.upgrade_known = false
         state.helper_is_current = false
     } else {
         if config_now.is_some() {
-            state.enabled = new_enabled
             state.mode = new_mode
-            state.night_schedule = new_night
         }
         if state.upgrade_known == false {
             match evaluate_upgrade() {

@@ -60,10 +60,6 @@ priv fn push_json_string(mut out: std.text.Builder, s: str) {
 priv fn push_config_json(mut out: std.text.Builder, config: DaemonConfig) {
     out.push_str("{\"mode\":")
     push_json_string(mut out, config.mode.raw_value())
-    out.push_str(",\"enabled\":")
-    out.push_bool(config.enabled)
-    out.push_str(",\"nightScheduleEnabled\":")
-    out.push_bool(config.night_schedule_enabled)
     out.push_byte('}')
 }
 
@@ -154,30 +150,7 @@ priv fn parse_config_cursor(c: std.json.Cursor) -> Option<DaemonConfig> {
         std.json.Bad { .. } => return .None
     }
     let mode = parse_operation_mode_cursor(mode_c) ?? return .None
-    let enabled_c = try {
-        c.field("enabled")?
-    } catch {
-        std.json.Bad { .. } => return .None
-    }
-    let enabled = parse_bool_cursor(enabled_c) ?? return .None
-    let night = match try { c.get_field("nightScheduleEnabled")? } catch {
-        std.json.Bad { .. } => return .None
-    } {
-        .None => false
-        .Some(nc) => {
-            let nk = try {
-                nc.kind()?
-            } catch {
-                std.json.Bad { .. } => return .None
-            }
-            if nk == .Null {
-                false
-            } else {
-                parse_bool_cursor(nc) ?? return .None
-            }
-        }
-    }
-    .Some(DaemonConfig { mode: mode, enabled: enabled, night_schedule_enabled: night })
+    .Some(DaemonConfig { mode: mode })
 }
 
 pub fn SocketRequest.parse_line(line: str) -> Option<SocketRequest> {

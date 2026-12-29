@@ -9,34 +9,25 @@
             <property name="running" code="rnng" type="boolean" description="Whether the helper daemon answered at query time">
                 <cocoa key="running"/>
             </property>
-            <property name="enabled" code="enab" type="boolean" description="Whether MagSleep is enabled">
-                <cocoa key="enabled"/>
-            </property>
-            <property name="mode" code="mode" type="text" description="Active mode: sleep or alwaysOff">
+            <property name="mode" code="mode" type="text" description="Active mode: sleep, nightSchedule, or alwaysOff">
                 <cocoa key="mode"/>
-            </property>
-            <property name="nightSchedule" code="nsch" type="boolean" description="Whether the night schedule is enabled">
-                <cocoa key="nightSchedule"/>
             </property>
             <property name="helperUpToDate" code="hupd" type="boolean" description="Whether the installed helper matches the bundled one (missing when no helper is installed or while a helper comparison is still pending; reported as a boolean once complete)">
                 <cocoa key="helperUpToDate"/>
             </property>
         </record-type>
-        <command name="set led mode" code="MgsLsmde" description="Set how the MagSafe LED behaves (sleep, alwaysOff, or disabled)">
+        <command name="set led mode" code="MgsLsmde" description="Set how the MagSafe LED behaves (sleep, nightSchedule, or alwaysOff)">
             <cocoa class="SetLEDModeCommand"/>
-            <direct-parameter type="text" description="sleep, alwaysOff, or disabled"/>
+            <direct-parameter type="text" description="sleep, nightSchedule, or alwaysOff"/>
         </command>
         <command name="turn LED off" code="MgsLtoff" description="Turn the MagSafe LED off at all times (Always Off mode)">
             <cocoa class="TurnLEDOffCommand"/>
-        </command>
-        <command name="turn LED on" code="MgsLtonn" description="Return the MagSafe LED to macOS control">
-            <cocoa class="TurnLEDOnCommand"/>
         </command>
         <command name="get led status" code="MgsLgsts" description="Report how the MagSafe LED is currently managed">
             <cocoa class="GetLEDStatusCommand"/>
             <result type="text"/>
         </command>
-        <command name="get led status details" code="MgsLgstd" description="Report detailed helper and LED status (installed, running, enabled, mode, nightSchedule, helperUpToDate)">
+        <command name="get led status details" code="MgsLgstd" description="Report detailed helper and LED status (installed, running, mode, helperUpToDate)">
             <cocoa class="GetLEDStatusDetailsCommand"/>
             <result type="LED status details"/>
         </command>

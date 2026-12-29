@@ -81,15 +81,15 @@ pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Sign
     magsleep.core.probe_default()
 }
 
-pub fn helper_status_details() -> (bool, bool, bool, magsleep.core.OperationMode, bool, Option<bool>) needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+pub fn helper_status_details() -> (bool, bool, magsleep.core.OperationMode, Option<bool>) needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
     let installed = helper_files_present()
     if !installed {
-        return (false, false, false, .Sleep, false, .None)
+        return (false, false, .Sleep, .None)
     }
     let config = read_config()
     let running = magsleep.core.probe_default()
     let current = helper_file_is_current()
-    (true, running, config.enabled, config.mode, config.night_schedule_enabled, current)
+    (true, running, config.mode, current)
 }
 
 pub fn remove_preferences_domain() needs { FoundationRaw, std.mem.Arena } {

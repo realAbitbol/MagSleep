@@ -2,14 +2,14 @@
 
 ## Pattern Overview
 
-Two-process daemon architecture written in Blood 0.0.25: an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket with newline-delimited JSON, sharing `magsleep.core`.
+Two-process daemon architecture written in Blood 0.0.26: an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket with newline-delimited JSON, sharing `magsleep.core`.
 
 Key characteristics:
-- **Unprivileged app + privileged daemon split.** The app performs only a read-only AppleSMC capability probe at launch; all SMC writes live in the helper. Privileged install/uninstall run bundled shell scripts via `osascript` with a clean, explicit environment; mode/enable/disable/night-schedule are socket requests.
+- **Unprivileged app + privileged daemon split.** The app performs only a read-only AppleSMC capability probe at launch; all SMC writes live in the helper. Privileged install/uninstall run bundled shell scripts via `osascript` with a clean, explicit environment; exclusive mode changes are socket requests, and quitting the app sends a suspend request that restores the LED to macOS.
 - **Shared core.** Protocol, config codec/store, pure state machines, SMC client, socket server/client, Mach-O hash, lifecycle rules and bounded process runner live in `blood/core` and are unit-tested.
 - **Event-driven + bounded timers.** `IORegisterForSystemPower`, 1s internal framebuffer display poll (legacy fallback only if no internal framebuffer, seeded from `CGDisplayIsAsleep`), 3s re-assert/socket self-heal, 30m sun schedule refresh through a 1s-idle off-main worker with immediate refresh on wake. App install/uninstall and connection confirmation run on a libdispatch worker with main-queue completion.
 - **One connection per request**; 4096-byte request cap; unauthorized peers rejected at accept before consuming client slots; peer uid via `getpeereid` vs console uid, fail closed; client timeouts 1s connect / 2s response.
-- **SMC writes require root**; daemon keeps one persistent `SMC.Connection` and writes `ACLC` only when needed (dedup system writes, always re-assert off). While Disabled it skips startup writes when no prior write is known and retries a failed restore-to-system transition on the watchdog.
+- **SMC writes require root**; daemon keeps one persistent `SMC.Connection` and writes `ACLC` only when needed (dedup system writes, always re-assert off). While suspended by Quit it writes the system color once, skips periodic re-asserts, and resumes on the next mode request.
 
 ## Layers
 
@@ -25,7 +25,7 @@ Key characteristics:
 - Sparkle: no link-time dependency; loads `Contents/Frameworks/Sparkle.framework` through `NSBundle`/`load`, creates `SPUStandardUpdaterController`; unavailable if missing/failed (`Check for Updates…` disabled with tooltip), with load failures appended to `~/Library/Logs/MagSleep/app.log`.
 
 **`magsleep.helper` (`blood/helper`):**
-- Root LaunchDaemon entry `magsleep.helper.main`: `--reset` writes system color; `--status` prints one read-only JSON object (`contentHash`, `enabled`, `mode`, `nightScheduleEnabled`, `revision`); otherwise `run_daemon`.
+- Root LaunchDaemon entry `magsleep.helper.main`: `--reset` writes system color; `--status` prints one read-only JSON object (`contentHash`, `mode`, `revision`); otherwise `run_daemon`.
 - Startup: `ignore_sigpipe`, ensure `/Library/Preferences/MagSleep` 0755, load/heal config, seed sleeping state from live power + sleepimage mtime, signal watcher, socket server, CLOEXEC wake pipe with reassembling buffer, dispatch queue, `IORegisterForSystemPower`, display detector (1s poll if internal framebuffer brightness present, else `CGDisplayIsAsleep` seed + `IODisplayWrangler` interest notification). Poll loop handles socket, signals, wake pipe, display poll, 3s reassert/rebind, 30m/wake sun refresh via shared slot. Shutdown stops socket/SMC and restores LED system before joining the worker. Config save failure returns an error response without mutating in-memory state; malformed/unauthorized logs are rate-limited.
 - Logging to stderr (launchd writes `/Library/Logs/MagSleep/helper.log`); printStatus marker kept as a live string literal for doctor symbol scan.
 
@@ -36,7 +36,7 @@ Key characteristics:
 
 **Mode request:** UI action/AppleScript → `send_command` → `HelperConnection.send` → socket JSON line → daemon `SocketServer` → peer auth → pure `handle_command` → persist config atomically 0644 → `applyMode` → persistent SMC write; response carries new config.
 
-**Sleep/display:** IOKit callback writes 16-byte record to wake pipe; main loop dispatches to `DaemonLEDState`; display poll decodes internal `IOMobileFramebuffer` brightness + `AppleClamshellState`; target color resolved (disabled → system; night schedule + night → off; sleep mode + system/display asleep → off; alwaysOff → off) with `.system` write dedup and `.off` re-assert.
+**Sleep/display:** IOKit callback writes 16-byte record to wake pipe; main loop dispatches to `DaemonLEDState`; display poll decodes internal `IOMobileFramebuffer` brightness + `AppleClamshellState`; target color resolved (sleep mode + system/display asleep → off; nightSchedule + night → off, otherwise system; alwaysOff → off) with `.system` write dedup and `.off` re-assert. Quit suspends control and writes system until the app reopens.
 
 **Helper update detection:** installed/bundled Mach-O content hashes primary, revision fallback (`HelperLifecycle`); mismatch triggers update prompt, status icon, and hidden `Update Helper…` item.
 
@@ -53,7 +53,7 @@ Key characteristics:
 
 ## Tests and Verification
 
-- `blood test` (workspace): 74 tests — 55 in `blood/core` covering config, protocol, SMC layout, framing/auth, command handler, live socket server (responder-none daemon path, split write, oversized, idle sweep, restart/rebind, 32-client cap), client acks/errors/timeouts/oversized, bounded process/truncation, Mach-O thin/fat hash + lipo fixture, helper lifecycle, sun schedule/day-night freshness, daemon LED/display state; 11 in `blood/app` covering state/status/cancellation/AppleScript status record/menu image/menu wiring/helper args/encoding/error detail; 7 in `blood/helper` covering status JSON, log limiting/rotation, wake buffering, persist-failure responses, sun-fetch status and display-sleep conversion; 1 in `blood/tools/verify-key` covering the RFC 8032 Ed25519 public-key vector.
+- `blood test` (workspace): 74 tests — 55 in `blood/core` covering config, protocol, SMC layout, framing/auth, command handler, live socket server (responder-none daemon path, split write, oversized, idle sweep, restart/rebind, 32-client cap), client acks/errors/timeouts/oversized, bounded process/truncation, Mach-O thin/fat hash + lipo fixture, helper lifecycle, sun schedule/day-night freshness, daemon LED/display state; 11 in `blood/app` covering state/status/cancellation/AppleScript status record/menu image/menu ordering/removed items/helper args/error detail; 7 in `blood/helper` covering status JSON, log limiting/rotation, wake buffering, persist-failure responses, sun-fetch status and display-sleep conversion; 1 in `blood/tools/verify-key` covering the RFC 8032 Ed25519 public-key vector.
 - `blood check blood/core blood/helper blood/app blood/tools/verify-key` (and root workspace) clean.
 - `scripts/build-app.sh` reproducible payload verification (CI two clean builds), cdhash + plist pins, `bash -n`, YAML parse, `plutil -lint`, shellcheck workflow, `scripts/doctor.sh`.
 - Manual privileged/UI smoke remains manual by design.

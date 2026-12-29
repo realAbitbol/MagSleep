@@ -12,7 +12,7 @@ cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.blood/bin:$PATH"
 
 if ! command -v blood >/dev/null 2>&1; then
-    echo "error: the pre-commit hook needs Blood 0.0.25 on PATH (see README)" >&2
+    echo "error: the pre-commit hook needs Blood 0.0.26 on PATH (see README)" >&2
     exit 1
 fi
 

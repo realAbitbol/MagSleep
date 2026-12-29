@@ -8,6 +8,20 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.7] - 2026-12-29
+
+### Changed
+
+- Reorganized the menu bar menu: Sleep Mode, Night Schedule, Always Off are grouped as exclusive modes; removed Disabled and Report a Problem; moved Buy me a coffee above About MagSleep; removed separators after Launch at Login and before Uninstall MagSleep; replaced numeric menu tags with named constants.
+- **Night Schedule is now an exclusive mode** (`mode=nightSchedule`): LED off from sunset to sunrise and macOS control during the day. Legacy `nightScheduleEnabled=true` configs migrate to it.
+- **Disabled removed** from the menu, daemon commands, AppleScript API, `--status` JSON, and docs; legacy `enabled=false` configs migrate to Sleep Mode. Quitting MagSleep now sends a suspend request that restores the LED to macOS; reopening the app resumes the configured mode.
+- Mode menu items are disabled with explanatory tooltips when the helper is missing, not running, or needs an update.
+- Updated the Blood toolchain pin and build/release checks from 0.0.25 to 0.0.26; `blood rewrite --to 0.0.26 --from 0.0.25 --apply` reported zero source rewrites needed.
+
+### Fixed
+
+- When MagSleep is suspended by Quit, the helper retries restoring the LED to macOS if the initial SMC write fails, then stops writing once restored.
+
 ## [1.4.6] - 2026-12-29
 
 ### Fixed

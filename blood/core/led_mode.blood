@@ -1,49 +1,16 @@
 namespace magsleep.core
 
-@derive(Copy, Eq, Show)
-pub enum LEDMode {
-    Sleep
-    AlwaysOff
-    Disabled
-}
-
-pub fn LEDMode.socket_command(mode: LEDMode) -> str {
-    match mode {
-        .Sleep => CMD_MODE_SLEEP
-        .AlwaysOff => CMD_MODE_ALWAYS_OFF
-        .Disabled => CMD_DISABLE
-    }
-}
-
-pub fn LEDMode.operation_mode(mode: LEDMode) -> Option<OperationMode> {
-    match mode {
-        .Sleep => .Some(.Sleep)
-        .AlwaysOff => .Some(.AlwaysOff)
-        .Disabled => .None
-    }
-}
-
-pub fn LEDMode.from_raw(raw: str) -> Option<LEDMode> {
-    match raw {
-        "sleep" => .Some(.Sleep)
-        "alwaysOff" => .Some(.AlwaysOff)
-        "disabled" => .Some(.Disabled)
-        _ => .None
-    }
-}
-
-pub fn LEDMode.description(mode: LEDMode) -> str {
+pub fn OperationMode.description(mode: OperationMode) -> str {
     match mode {
         .Sleep => "sleep mode"
+        .NightSchedule => "night schedule"
         .AlwaysOff => "always off"
-        .Disabled => "disabled (macOS control)"
     }
 }
 
 pub fn describe_led_status(
     is_installed: bool,
     is_loaded: bool,
-    is_enabled: bool,
     mode: OperationMode,
 ) -> str {
     if !is_installed {
@@ -52,11 +19,5 @@ pub fn describe_led_status(
     if !is_loaded {
         return "helper not running"
     }
-    if !is_enabled {
-        return "disabled (macOS control)"
-    }
-    match mode {
-        .Sleep => "sleep mode"
-        .AlwaysOff => "always off"
-    }
+    mode.description()
 }

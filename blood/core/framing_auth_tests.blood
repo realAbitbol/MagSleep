@@ -81,15 +81,13 @@ test "socket command handler outcomes" {
     }
 
     let request2 = SocketRequest { id: "r1", cmd: CMD_MODE_SLEEP }
-    let ok = handle_command(request2, true, DaemonConfig.new(.AlwaysOff, false, false))
+    let ok = handle_command(request2, true, DaemonConfig.new(.AlwaysOff))
     assert ok.response.ok
     assert ok.response.error.is_none()
     match (ok.response.config, ok.new_config) {
         (.Some(a), .Some(b)) => {
             assert a.mode == .Sleep
-            assert a.enabled
             assert b.mode == .Sleep
-            assert b.enabled
         }
         _ => assert false,
     }
@@ -102,12 +100,15 @@ test "socket command handler outcomes" {
         .None => assert false,
     }
 
-    let disabled = handle_command(SocketRequest { id: "d1", cmd: CMD_DISABLE }, true, DaemonConfig.default())
-    assert disabled.response.ok
-    match disabled.new_config {
-        .Some(c) => assert !c.enabled
+    let suspended = handle_command(SocketRequest { id: "d1", cmd: CMD_SUSPEND }, true, DaemonConfig.new(.NightSchedule))
+    assert suspended.response.ok
+    assert suspended.new_config.is_none()
+    match suspended.response.config {
+        .Some(c) => assert c.mode == .NightSchedule
         .None => assert false,
     }
+    let disabled = handle_command(SocketRequest { id: "d2", cmd: "disabled" }, true, DaemonConfig.default())
+    assert !disabled.response.ok
 }
 
 test "unix socket address encodes path and rejects too long" {
@@ -124,30 +125,22 @@ test "unix socket address encodes path and rejects too long" {
     }
 }
 
-test "LED mode mapping and parsing" {
-    assert LEDMode.socket_command(.Sleep) == CMD_MODE_SLEEP
-    assert LEDMode.socket_command(.AlwaysOff) == CMD_MODE_ALWAYS_OFF
-    assert LEDMode.socket_command(.Disabled) == CMD_DISABLE
-    match LEDMode.operation_mode(.Sleep) {
+test "operation mode mapping and parsing" {
+    assert OperationMode.socket_command(.Sleep) == CMD_MODE_SLEEP
+    assert OperationMode.socket_command(.NightSchedule) == CMD_MODE_NIGHT_SCHEDULE
+    assert OperationMode.socket_command(.AlwaysOff) == CMD_MODE_ALWAYS_OFF
+    match OperationMode.from_raw("sleep") {
         .Some(m) => assert m == .Sleep
         .None => assert false,
     }
-    match LEDMode.operation_mode(.AlwaysOff) {
+    match OperationMode.from_raw("nightSchedule") {
+        .Some(m) => assert m == .NightSchedule
+        .None => assert false,
+    }
+    match OperationMode.from_raw("alwaysOff") {
         .Some(m) => assert m == .AlwaysOff
         .None => assert false,
     }
-    assert LEDMode.operation_mode(.Disabled).is_none()
-    match LEDMode.from_raw("sleep") {
-        .Some(m) => assert m == .Sleep
-        .None => assert false,
-    }
-    match LEDMode.from_raw("alwaysOff") {
-        .Some(m) => assert m == .AlwaysOff
-        .None => assert false,
-    }
-    match LEDMode.from_raw("disabled") {
-        .Some(m) => assert m == .Disabled
-        .None => assert false,
-    }
-    assert LEDMode.from_raw("bogus").is_none()
+    assert OperationMode.from_raw("disabled").is_none()
+    assert OperationMode.from_raw("bogus").is_none()
 }

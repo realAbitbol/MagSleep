@@ -5,7 +5,7 @@ priv fn hct_respond_success(line: str, _uid: Option<u32>) -> str {
         .Some(req) => SocketResponse {
             id: req.id,
             ok: true,
-            config: .Some(DaemonConfig.new(.Sleep, true, false)),
+            config: .Some(DaemonConfig.new(.Sleep)),
             error: .None,
         }.encode_line()
         .None => SocketResponse { id: "", ok: false, config: .None, error: .Some("malformed") }.encode_line(),
@@ -124,8 +124,6 @@ test "helper connection success and error responses" {
                     match response.config {
                         .Some(cfg) => {
                             assert cfg.mode == .Sleep
-                            assert cfg.enabled
-                            assert !cfg.night_schedule_enabled
                         }
                         .None => assert false,
                     }
@@ -166,7 +164,7 @@ test "helper connection connect failure, timeout and oversized response" {
     provide { PosixSys, std.tasks.PoolTasks } {
         let missing = "/tmp/mgs-hc-${generate_request_id()}.sock"
         assert !probe(missing, 100)
-        match hct_send(CMD_ENABLE, missing, 100, 100) {
+        match hct_send(CMD_MODE_SLEEP, missing, 100, 100) {
             .Err(.ConnectFailed) => {}
             _ => assert false,
         }
@@ -179,7 +177,7 @@ test "helper connection connect failure, timeout and oversized response" {
                 hct_run_server_local(path, move stop_replica, hct_respond_sleep, 3000)
             }
             assert hct_wait_socket(path, 1000)
-            let result = hct_send(CMD_ENABLE, path, 500, 100)
+            let result = hct_send(CMD_MODE_SLEEP, path, 500, 100)
             std.sync.Shared.with(stop, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()
             match result {
@@ -197,7 +195,7 @@ test "helper connection connect failure, timeout and oversized response" {
                 hct_run_server_local(path2, move stop_replica, hct_respond_oversized, 3000)
             }
             assert hct_wait_socket(path2, 1000)
-            let result = hct_send(CMD_ENABLE, path2, 1000, 1000)
+            let result = hct_send(CMD_MODE_SLEEP, path2, 1000, 1000)
             std.sync.Shared.with(stop2, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()
             match result {
@@ -215,7 +213,7 @@ test "helper connection connect failure, timeout and oversized response" {
                 hct_run_server_local(path3, move stop_replica, hct_respond_late_newline, 3000)
             }
             assert hct_wait_socket(path3, 1000)
-            let result = hct_send(CMD_ENABLE, path3, 1000, 2000)
+            let result = hct_send(CMD_MODE_SLEEP, path3, 1000, 2000)
             std.sync.Shared.with(stop3, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()
             match result {

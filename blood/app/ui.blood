@@ -34,28 +34,22 @@ pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, B
     AppKitRaw.menu_add_item(menu, version_item)
     AppKitRaw.menu_add_item(menu, make_separator())
 
-    let sleep_item = add_menu_item(menu, target, TITLE_SLEEP, "", 1, "moon.zzz", TIP_SLEEP) ?? ObjH.zero()
-    let always_item = add_menu_item(menu, target, TITLE_ALWAYS_OFF, "", 2, "bolt.slash", TIP_ALWAYS_OFF) ?? ObjH.zero()
-    let disabled_item = add_menu_item(menu, target, TITLE_DISABLED, "", 3, "circle.slash", TIP_DISABLED) ?? ObjH.zero()
+    let sleep_item = add_menu_item(menu, target, TITLE_SLEEP, "", MENU_TAG_SLEEP, "moon.zzz", TIP_SLEEP) ?? ObjH.zero()
+    let night_item = add_menu_item(menu, target, TITLE_NIGHT, "", MENU_TAG_NIGHT, "moon.stars", TIP_NIGHT) ?? ObjH.zero()
+    let always_item = add_menu_item(menu, target, TITLE_ALWAYS_OFF, "", MENU_TAG_ALWAYS_OFF, "bolt.slash", TIP_ALWAYS_OFF) ?? ObjH.zero()
     AppKitRaw.menu_add_item(menu, make_separator())
 
-    let launch_item = add_menu_item(menu, target, TITLE_LAUNCH, "", 4, "power", TIP_LAUNCH) ?? ObjH.zero()
-    let night_item = add_menu_item(menu, target, TITLE_NIGHT, "", 5, "moon.stars", TIP_NIGHT) ?? ObjH.zero()
-    AppKitRaw.menu_add_item(menu, make_separator())
-
-    let check_updates_item = add_menu_item(menu, target, TITLE_CHECK_UPDATES, "", 6, "arrow.triangle.2.circlepath", TIP_CHECK_UPDATES) ?? ObjH.zero()
-    let update_helper_item = add_menu_item(menu, target, TITLE_UPDATE_HELPER, "", 7, "arrow.down.circle", TIP_UPDATE_HELPER) ?? ObjH.zero()
+    let launch_item = add_menu_item(menu, target, TITLE_LAUNCH, "", MENU_TAG_LAUNCH, "power", TIP_LAUNCH) ?? ObjH.zero()
+    let check_updates_item = add_menu_item(menu, target, TITLE_CHECK_UPDATES, "", MENU_TAG_CHECK_UPDATES, "arrow.triangle.2.circlepath", TIP_CHECK_UPDATES) ?? ObjH.zero()
+    let update_helper_item = add_menu_item(menu, target, TITLE_UPDATE_HELPER, "", MENU_TAG_UPDATE_HELPER, "arrow.down.circle", TIP_UPDATE_HELPER) ?? ObjH.zero()
     set_item_hidden(update_helper_item, true)
 
-    let _report = add_menu_item(menu, target, TITLE_REPORT, "", 8, "ant", TIP_REPORT)
+    let uninstall_item = add_menu_item(menu, target, TITLE_UNINSTALL, "", MENU_TAG_UNINSTALL, "trash", TIP_UNINSTALL) ?? ObjH.zero()
+    let _coffee = add_menu_item(menu, target, TITLE_COFFEE, "", MENU_TAG_COFFEE, "cup.and.saucer.fill", TIP_COFFEE)
+    let _about = add_menu_item(menu, target, TITLE_ABOUT, "", MENU_TAG_ABOUT, "info.circle", TIP_ABOUT)
     AppKitRaw.menu_add_item(menu, make_separator())
 
-    let uninstall_item = add_menu_item(menu, target, TITLE_UNINSTALL, "", 9, "trash", TIP_UNINSTALL) ?? ObjH.zero()
-    let _about = add_menu_item(menu, target, TITLE_ABOUT, "", 10, "info.circle", TIP_ABOUT)
-    let _coffee = add_menu_item(menu, target, TITLE_COFFEE, "", 11, "cup.and.saucer.fill", TIP_COFFEE)
-    AppKitRaw.menu_add_item(menu, make_separator())
-
-    let _quit = add_menu_item(menu, target, TITLE_QUIT, "q", 12, "xmark.circle", "")
+    let _quit = add_menu_item(menu, target, TITLE_QUIT, "q", MENU_TAG_QUIT, "xmark.circle", "")
 
     let bar = AppKitRaw.system_status_bar(AppKitRaw.nsstatusbar())
     let item = AppKitRaw.status_item_with_length(bar, -1.0)
@@ -66,7 +60,6 @@ pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, B
     state.version_item = version_item
     state.sleep_item = sleep_item
     state.always_off_item = always_item
-    state.disabled_item = disabled_item
     state.launch_item = launch_item
     state.night_item = night_item
     state.check_updates_item = check_updates_item

@@ -10,12 +10,12 @@ VERSION="${1:-1.0.0}"
 export PATH="$HOME/.blood/bin:$PATH"
 
 if ! command -v blood >/dev/null 2>&1; then
-    echo "error: blood is not on PATH (expected Blood 0.0.25)" >&2
+    echo "error: blood is not on PATH (expected Blood 0.0.26)" >&2
     exit 1
 fi
 BLOOD_VERSION_OUTPUT="$(blood --version 2>&1)"
-if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]+0\.0\.25([[:space:]]|$) ]]; then
-    echo "error: Blood 0.0.25 is required (found: ${BLOOD_VERSION_OUTPUT%%$'\n'*})" >&2
+if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]+0\.0\.26([[:space:]]|$) ]]; then
+    echo "error: Blood 0.0.26 is required (found: ${BLOOD_VERSION_OUTPUT%%$'\n'*})" >&2
     exit 1
 fi
 

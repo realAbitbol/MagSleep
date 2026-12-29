@@ -29,12 +29,12 @@ priv fn bp_result(status: i32, timed_out: bool, stdout_text: str) -> magsleep.co
 }
 
 test "status json encodes nullable fields and escapes revision" {
-    let config = magsleep.core.DaemonConfig.new(.AlwaysOff, true, true)
+    let config = magsleep.core.DaemonConfig.new(.AlwaysOff)
     let with_values = status_json(.Some("abc123"), config, .Some("r\"1"))
     assert with_values.contains("\"contentHash\":\"abc123\"")
-    assert with_values.contains("\"enabled\":true")
+    assert !with_values.contains("\"enabled\"")
+    assert !with_values.contains("nightScheduleEnabled")
     assert with_values.contains("\"mode\":\"alwaysOff\"")
-    assert with_values.contains("\"nightScheduleEnabled\":true")
     assert with_values.contains("\"revision\":\"r\\\"1\"")
     let with_nulls = status_json(.None, config, .None)
     assert with_nulls.contains("\"contentHash\":null")
