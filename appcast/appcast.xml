@@ -3,6 +3,21 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.5</title>
+            <pubDate>Tue, 29 Dec 2026 13:17:10 +0000</pubDate>
+            <sparkle:version>20261229130632</sparkle:version>
+            <sparkle:shortVersionString>1.4.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Fixed
+
+- **Blood test cache enabled**: removed the unused `-Wl,-rpath,@executable_path/../Frameworks` linker flag from the app and helper package manifests; Sparkle is loaded at runtime via `NSBundle`, neither binary links it, and Blood's test-cache validator had rejected the `@executable_path` path, disabling the test verdict cache.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.5/MagSleep-1.4.5.zip" length="2439210" type="application/octet-stream" sparkle:edSignature="x/No92NsddOxgyJEppqsOm6smvNns+KLPLLsxGCVDoTVKcXHM2t8rQRCw2tw7UADurtTPTCus75pMMnx8SHXBQ=="/>
+        </item>
+        <item>
             <title>1.4.4</title>
             <pubDate>Tue, 29 Dec 2026 13:07:00 +0000</pubDate>
             <sparkle:version>20261229123841</sparkle:version>
@@ -42,22 +57,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.3/MagSleep-1.4.3.zip" length="2402475" type="application/octet-stream" sparkle:edSignature="8RBkwLahq/N8frt9LHTP+9nZKnGRqE9FcdGGL/DdRWLxJcvYcgmkx1nYAaHS10e73ZjARynxkXAh3xxNCOAjDQ=="/>
-        </item>
-        <item>
-            <title>1.4.2</title>
-            <pubDate>Tue, 29 Dec 2026 01:42:42 +0000</pubDate>
-            <sparkle:version>20261229013948</sparkle:version>
-            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Fixed
-
-- **"Check for Updates…" no longer terminates the app**: nullable Objective-C sender parameters (`checkForUpdates:`, `terminate:`, `makeKeyAndOrderFront:`) were declared as non-optional `ObjH`; passing an empty handle tripped the Blood Objective-C bridge assertion. They are now `Option<ObjH>` and called with `.None`.
-- **Restored menu item icons on macOS 27**: `NSMenuItem` hides images under the default `.automatic` `preferredImageVisibility`; menu items now opt into `.visible`, guarded with `respondsToSelector:` for macOS 15–26 compatibility.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.2/MagSleep-1.4.2.zip" length="2402313" type="application/octet-stream" sparkle:edSignature="IBmIR9RPwOz8qZsLFkm5hrYvotFBLy710bu1YcOL+Qzlm2NnDBd0ZdwlWQJSCm6e1sTLNp5raeky6r+D0u/1Aw=="/>
         </item>
         <item>
             <title>1.3.8</title>
