@@ -3,6 +3,21 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.1</title>
+            <pubDate>Tue, 29 Dec 2026 00:54:45 +0000</pubDate>
+            <sparkle:version>20261228231525</sparkle:version>
+            <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Fixed
+
+- **Helper updates from the Blood app now work**: `install-helper.sh` was called with only the helper revision instead of the required `<resources-dir> <user> <revision>` arguments, so the installer treated the revision as the resources directory and failed the bundle integrity check. The app now passes the bundle resources path, the current user, and the bundled helper revision, and surfaces the installer's stderr in failure alerts instead of a generic error.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.1/MagSleep-1.4.1.zip" length="2401816" type="application/octet-stream" sparkle:edSignature="To74BYLf2Nl8brVgbjR7GkpEfxMXfNM2eOlVUEJI+A0C/3PT+L6EdpW1O/hRcvcMaAHzBEJ6M24yFaWKimcBDw=="/>
+        </item>
+        <item>
             <title>1.4.0</title>
             <pubDate>Mon, 28 Dec 2026 19:02:31 +0000</pubDate>
             <sparkle:version>20261228182414</sparkle:version>

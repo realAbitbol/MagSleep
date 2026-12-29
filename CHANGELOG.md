@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Fixed
 
 - **Helper updates from the Blood app now work**: `install-helper.sh` was called with only the helper revision instead of the required `<resources-dir> <user> <revision>` arguments, so the installer treated the revision as the resources directory and failed the bundle integrity check. The app now passes the bundle resources path, the current user, and the bundled helper revision, and surfaces the installer's stderr in failure alerts instead of a generic error.
+- VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/2fac674d7a947fe9a6cbc485e606c0d370c72ec4f8c877cd1cd91f288e0e073b/detection)
 
 ## [1.4.0] - 2026-12-28
 
