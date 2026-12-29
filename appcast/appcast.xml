@@ -3,6 +3,29 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.7</title>
+            <pubDate>Tue, 29 Dec 2026 17:20:15 +0000</pubDate>
+            <sparkle:version>20261229170130</sparkle:version>
+            <sparkle:shortVersionString>1.4.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Reorganized the menu bar menu: Sleep Mode, Night Schedule, Always Off are grouped as exclusive modes; removed Disabled and Report a Problem; moved Buy me a coffee above About MagSleep; removed separators after Launch at Login and before Uninstall MagSleep; replaced numeric menu tags with named constants.
+- **Night Schedule is now an exclusive mode** (`mode=nightSchedule`): LED off from sunset to sunrise and macOS control during the day. Legacy `nightScheduleEnabled=true` configs migrate to it.
+- **Disabled removed** from the menu, daemon commands, AppleScript API, `--status` JSON, and docs; legacy `enabled=false` configs migrate to Sleep Mode. Quitting MagSleep now sends a suspend request that restores the LED to macOS; reopening the app resumes the configured mode.
+- Mode menu items are disabled with explanatory tooltips when the helper is missing, not running, or needs an update.
+- Updated the Blood toolchain pin and build/release checks from 0.0.25 to 0.0.26; `blood rewrite --to 0.0.26 --from 0.0.25 --apply` reported zero source rewrites needed.
+
+### Fixed
+
+- When MagSleep is suspended by Quit, the helper retries restoring the LED to macOS if the initial SMC write fails, then stops writing once restored.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.7/MagSleep-1.4.7.zip" length="2444632" type="application/octet-stream" sparkle:edSignature="CrQFcM8ouwdzGqzvochm6PG3tXFHtkKiJ7Lx145sg/AwRfNiPx4tWmXg5XmQEzAFxBwvHAs/r/EBk7ZpXnILCg=="/>
+        </item>
+        <item>
             <title>1.4.6</title>
             <pubDate>Tue, 29 Dec 2026 13:34:20 +0000</pubDate>
             <sparkle:version>20261229131901</sparkle:version>
@@ -31,32 +54,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.5/MagSleep-1.4.5.zip" length="2439210" type="application/octet-stream" sparkle:edSignature="x/No92NsddOxgyJEppqsOm6smvNns+KLPLLsxGCVDoTVKcXHM2t8rQRCw2tw7UADurtTPTCus75pMMnx8SHXBQ=="/>
-        </item>
-        <item>
-            <title>1.4.4</title>
-            <pubDate>Tue, 29 Dec 2026 13:07:00 +0000</pubDate>
-            <sparkle:version>20261229123841</sparkle:version>
-            <sparkle:shortVersionString>1.4.4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Fixed
-
-- **App memory safety and state**: removed autoreleased Objective-C string caches from `AppContext` (they dangled after the launch autorelease pool drained), switched mutable UI caches/error text to owned fixed buffers, released modal alerts/onboarding windows, fixed empty-`NSString` fallback, and made quiet refresh handle helper removal, unreadable config, Launch at Login changes, and millisecond config mtimes correctly.
-- **Helper update/install**: privileged install/uninstall now run under a clean environment, use a root-owned staging directory with staged signature/cdhash/plist-hash verification, re-sign at the final path, roll back on bootstrap failure, share a `/var/run` lock, and reject unload failures; helper installer args remain `<resources> <user> <revision>`.
-- **Background operations**: helper install/uninstall, connection confirmation, periodic refresh/probe/hash, menu LED/night commands, and AppleScript status/details now run on libdispatch workers; AppKit updates and `NSScriptCommand` resume happen on the main queue; cancellation is distinguished from failure and logged.
-- **Helper daemon**: config persistence failure returns an error without mutating state; sun-schedule fetch tries both candidate binaries, refreshes immediately on wake, rejects stale schedules, and polls at 1s instead of 50ms; wake pipe has CLOEXEC and reassembles partial records; legacy display fallback seeds state from CoreGraphics; disabled mode skips startup writes and retries failed restore; unauthorized/malformed logs are rate-limited, `RLIMIT_FSIZE` was removed, and the log rotates at 8 MiB; shutdown restores LED before waiting on fetch worker.
-- **Core hardening**: EINTR retries in poll/connect, unique `O_EXCL|O_NOFOLLOW` + `fsync` config writes, plist parser spacing/comments/PI/CDATA support, socket start error handling and accept-time authorization, socket path ownership/lstat checks, NUL socket-address rejection, late-newline response cap fix, Mach-O command-size bounds, bounded-process partial output on timeout and truncation metadata, SMC C-ABI field-offset assertions; capability manifests and FFI symbol whitelists narrowed per package.
-- **Release/security**: tag gate verifies tag ancestry and sensitive-path equality with master; Blood toolchain/installer pinned by commit and SHA-256 with exact version check; repair signing verifies GitHub build attestations; sign-appcast fails closed without key; release script keeps tags/branch checks; workflow failure annotations escape workflow-command metacharacters; CodeQL workflow uses least privilege and adds shellcheck.
-- **Tests/docs**: added app state/status/AppleScript-model/cancellation tests, helper status/wake/config/sun/display tests, log-rotation coverage, and a verify-key RFC 8032 vector; tests now total 74 (55 core, 11 app, 7 helper, 1 verify-key). Reconciled README, AGENTS, ARCHITECTURE, STRUCTURE, SECURITY and ADRs with the Blood implementation and actual logging paths.
-
-### Security notes
-
-- Remaining installer limitation: the root script and verification pins still originate in the user-writable app bundle; a full trust boundary requires Developer ID signing and `SMJobBless`/root-owned bootstrap. `/Applications` is admin-group writable, not root-only.
-- Repository rulesets now protect `master` and `v*` tags against deletion/force-push; secret-bearing jobs (`scan`, `sign`, `repair-sign`) use the `release` environment with required reviewer `realAbitbol`, while `preflight` runs without secrets.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.4/MagSleep-1.4.4.zip" length="2439267" type="application/octet-stream" sparkle:edSignature="XWHeaR2Y89PH+eTgJt9MwgYH5Tj/lR1Tmaen7RAuPiqBA5+hyZUae1qA5p9dCfL6dsyF3GZN3l7CXNoaeOh5CA=="/>
         </item>
         <item>
             <title>1.3.8</title>

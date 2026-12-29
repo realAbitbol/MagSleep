@@ -21,6 +21,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Fixed
 
 - When MagSleep is suspended by Quit, the helper retries restoring the LED to macOS if the initial SMC write fails, then stops writing once restored.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/022c95fe95b8c359989cdd13361eec823b3a963efe42841e9ef69f214184459b/detection)
 
 ## [1.4.6] - 2026-12-29
 
