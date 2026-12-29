@@ -3,6 +3,32 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.4</title>
+            <pubDate>Tue, 29 Dec 2026 13:07:00 +0000</pubDate>
+            <sparkle:version>20261229123841</sparkle:version>
+            <sparkle:shortVersionString>1.4.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Fixed
+
+- **App memory safety and state**: removed autoreleased Objective-C string caches from `AppContext` (they dangled after the launch autorelease pool drained), switched mutable UI caches/error text to owned fixed buffers, released modal alerts/onboarding windows, fixed empty-`NSString` fallback, and made quiet refresh handle helper removal, unreadable config, Launch at Login changes, and millisecond config mtimes correctly.
+- **Helper update/install**: privileged install/uninstall now run under a clean environment, use a root-owned staging directory with staged signature/cdhash/plist-hash verification, re-sign at the final path, roll back on bootstrap failure, share a `/var/run` lock, and reject unload failures; helper installer args remain `<resources> <user> <revision>`.
+- **Background operations**: helper install/uninstall, connection confirmation, periodic refresh/probe/hash, menu LED/night commands, and AppleScript status/details now run on libdispatch workers; AppKit updates and `NSScriptCommand` resume happen on the main queue; cancellation is distinguished from failure and logged.
+- **Helper daemon**: config persistence failure returns an error without mutating state; sun-schedule fetch tries both candidate binaries, refreshes immediately on wake, rejects stale schedules, and polls at 1s instead of 50ms; wake pipe has CLOEXEC and reassembles partial records; legacy display fallback seeds state from CoreGraphics; disabled mode skips startup writes and retries failed restore; unauthorized/malformed logs are rate-limited, `RLIMIT_FSIZE` was removed, and the log rotates at 8 MiB; shutdown restores LED before waiting on fetch worker.
+- **Core hardening**: EINTR retries in poll/connect, unique `O_EXCL|O_NOFOLLOW` + `fsync` config writes, plist parser spacing/comments/PI/CDATA support, socket start error handling and accept-time authorization, socket path ownership/lstat checks, NUL socket-address rejection, late-newline response cap fix, Mach-O command-size bounds, bounded-process partial output on timeout and truncation metadata, SMC C-ABI field-offset assertions; capability manifests and FFI symbol whitelists narrowed per package.
+- **Release/security**: tag gate verifies tag ancestry and sensitive-path equality with master; Blood toolchain/installer pinned by commit and SHA-256 with exact version check; repair signing verifies GitHub build attestations; sign-appcast fails closed without key; release script keeps tags/branch checks; workflow failure annotations escape workflow-command metacharacters; CodeQL workflow uses least privilege and adds shellcheck.
+- **Tests/docs**: added app state/status/AppleScript-model/cancellation tests, helper status/wake/config/sun/display tests, log-rotation coverage, and a verify-key RFC 8032 vector; tests now total 74 (55 core, 11 app, 7 helper, 1 verify-key). Reconciled README, AGENTS, ARCHITECTURE, STRUCTURE, SECURITY and ADRs with the Blood implementation and actual logging paths.
+
+### Security notes
+
+- Remaining installer limitation: the root script and verification pins still originate in the user-writable app bundle; a full trust boundary requires Developer ID signing and `SMJobBless`/root-owned bootstrap. `/Applications` is admin-group writable, not root-only.
+- Repository rulesets now protect `master` and `v*` tags against deletion/force-push; secret-bearing jobs (`scan`, `sign`, `repair-sign`) use the `release` environment with required reviewer `realAbitbol`, while `preflight` runs without secrets.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.4/MagSleep-1.4.4.zip" length="2439267" type="application/octet-stream" sparkle:edSignature="XWHeaR2Y89PH+eTgJt9MwgYH5Tj/lR1Tmaen7RAuPiqBA5+hyZUae1qA5p9dCfL6dsyF3GZN3l7CXNoaeOh5CA=="/>
+        </item>
+        <item>
             <title>1.4.3</title>
             <pubDate>Tue, 29 Dec 2026 04:02:07 +0000</pubDate>
             <sparkle:version>20261229034918</sparkle:version>
@@ -32,21 +58,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.2/MagSleep-1.4.2.zip" length="2402313" type="application/octet-stream" sparkle:edSignature="IBmIR9RPwOz8qZsLFkm5hrYvotFBLy710bu1YcOL+Qzlm2NnDBd0ZdwlWQJSCm6e1sTLNp5raeky6r+D0u/1Aw=="/>
-        </item>
-        <item>
-            <title>1.4.1</title>
-            <pubDate>Tue, 29 Dec 2026 00:54:45 +0000</pubDate>
-            <sparkle:version>20261228231525</sparkle:version>
-            <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Fixed
-
-- **Helper updates from the Blood app now work**: `install-helper.sh` was called with only the helper revision instead of the required `<resources-dir> <user> <revision>` arguments, so the installer treated the revision as the resources directory and failed the bundle integrity check. The app now passes the bundle resources path, the current user, and the bundled helper revision, and surfaces the installer's stderr in failure alerts instead of a generic error.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.1/MagSleep-1.4.1.zip" length="2401816" type="application/octet-stream" sparkle:edSignature="To74BYLf2Nl8brVgbjR7GkpEfxMXfNM2eOlVUEJI+A0C/3PT+L6EdpW1O/hRcvcMaAHzBEJ6M24yFaWKimcBDw=="/>
         </item>
         <item>
             <title>1.3.8</title>

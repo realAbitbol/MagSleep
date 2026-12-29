@@ -30,6 +30,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 
 - Remaining installer limitation: the root script and verification pins still originate in the user-writable app bundle; a full trust boundary requires Developer ID signing and `SMJobBless`/root-owned bootstrap. `/Applications` is admin-group writable, not root-only.
 - Repository rulesets now protect `master` and `v*` tags against deletion/force-push; secret-bearing jobs (`scan`, `sign`, `repair-sign`) use the `release` environment with required reviewer `realAbitbol`, while `preflight` runs without secrets.
+- VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/1ddbcc94456df8e8edac2dac21dbdca261e4ea5723fd1e1931051a28a817b1fc/detection)
 
 ## [1.4.3] - 2026-12-29
 
