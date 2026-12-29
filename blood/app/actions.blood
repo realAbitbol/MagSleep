@@ -622,7 +622,7 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
             }
         }
     }
-    state = refresh_state(mut state, true)
+    state = apply_menu_state(mut state)
     state
 }
 

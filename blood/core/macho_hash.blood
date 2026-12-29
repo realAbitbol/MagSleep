@@ -55,7 +55,13 @@ priv fn segname_is_linkedit(data: [u8], at: u64) -> bool {
     true
 }
 
-priv fn arm64_slice(data: [u8]) -> Option<Vec<u8>> {
+@derive(Copy)
+priv struct HashRange {
+    pub start: u64
+    pub end: u64
+}
+
+priv fn arm64_slice(data: [u8]) -> Option<[u8]> {
     if data.len() < 4 {
         return .None
     }
@@ -67,9 +73,7 @@ priv fn arm64_slice(data: [u8]) -> Option<Vec<u8>> {
         if (u32_le(data, 4) ?? 0) != CPU_TYPE_ARM64 {
             return .None
         }
-        let out = Vec.with_capacity(data.len())
-        out.push_bytes(data)
-        return .Some(out)
+        return .Some(data)
     }
     if data.len() < 8 {
         return .None
@@ -101,27 +105,30 @@ priv fn arm64_slice(data: [u8]) -> Option<Vec<u8>> {
             if size > data.len() || offset > data.len() - size {
                 return .None
             }
-            let start = offset
-            let end = start + size
-            let out = Vec.with_capacity(size)
-            for i in start..end {
-                out.push(data[i])
-            }
-            return .Some(out)
+            return .Some(data[offset..offset + size])
         }
         entry_offset += entry_width
     }
     .None
 }
 
-priv fn zero_range(mut bytes: Vec<u8>, range: Option<(u64, u64)>) {
+priv fn hash_zeroes(mut h: std.crypto.Sha256, count: u64) requires !h.is_wiped() {
+    let zeros: [u8; 8] = [0; 8]
+    let left = count
+    while left > 0 {
+        let take = if left > 8 { 8 } else { left }
+        h.update(zeros[0..take])
+        left -= take
+    }
+}
+
+priv fn add_hash_range(mut ranges: [HashRange; 3], mut count: u64, range: Option<(u64, u64)>, limit: u64) {
     match range {
         .None => {}
         .Some(bounds) => {
-            if bounds.1 <= bytes.len() {
-                for i in bounds.0..bounds.1 {
-                    bytes[i] = 0
-                }
+            if bounds.0 < bounds.1 && bounds.1 <= limit && count < 3 {
+                ranges[count] = HashRange { start: bounds.0, end: bounds.1 }
+                count += 1
             }
         }
     }
@@ -132,10 +139,10 @@ pub fn hex_sha256_of_bytes(data: [u8]) -> Option<str> {
     if slice.len() < 32 {
         return .None
     }
-    if (u32_le(slice.view_of(), 0) ?? 0) != MH_MAGIC_64 {
+    if (u32_le(slice, 0) ?? 0) != MH_MAGIC_64 {
         return .None
     }
-    let ncmds = u32_le(slice.view_of(), 16) ?? return .None
+    let ncmds = u32_le(slice, 16) ?? return .None
     let offset: u64 = 32
     let link_vm: Option<(u64, u64)> = .None
     let link_file: Option<(u64, u64)> = .None
@@ -146,18 +153,18 @@ pub fn hex_sha256_of_bytes(data: [u8]) -> Option<str> {
         if offset + 8 > slice.len() {
             return .None
         }
-        let cmd = u32_le(slice.view_of(), offset) ?? return .None
-        let cmdsize = (u32_le(slice.view_of(), offset + 4) ?? return .None).to_u64()
+        let cmd = u32_le(slice, offset) ?? return .None
+        let cmdsize = (u32_le(slice, offset + 4) ?? return .None).to_u64()
         if cmdsize < 8 || offset + cmdsize > slice.len() {
             return .None
         }
         if cmd == LC_SEGMENT_64 {
-            if segname_is_linkedit(slice.view_of(), offset + 8) {
+            if segname_is_linkedit(slice, offset + 8) {
                 link_vm = .Some((offset + 32, offset + 40))
                 link_file = .Some((offset + 48, offset + 56))
             }
         } else if cmd == LC_CODE_SIGNATURE {
-            data_off = .Some((u32_le(slice.view_of(), offset + 8) ?? return .None).to_u64())
+            data_off = .Some((u32_le(slice, offset + 8) ?? return .None).to_u64())
             sig_size = .Some((offset + 12, offset + 16))
         }
         offset += cmdsize
@@ -167,15 +174,50 @@ pub fn hex_sha256_of_bytes(data: [u8]) -> Option<str> {
     if end == 0 || end > slice.len() {
         return .None
     }
-    let bytes = Vec.with_capacity(end)
-    for i in 0..end {
-        bytes.push(slice[i])
-    }
-    zero_range(mut bytes, link_vm)
-    zero_range(mut bytes, link_file)
-    zero_range(mut bytes, sig_size)
 
-    let digest = std.crypto.sha256(bytes.view_of())
+    let ranges = [HashRange { start: 0, end: 0 }; 3]
+    let range_count: u64 = 0
+    add_hash_range(mut ranges, mut range_count, link_vm, end)
+    add_hash_range(mut ranges, mut range_count, link_file, end)
+    add_hash_range(mut ranges, mut range_count, sig_size, end)
+
+    // Sort the at-most-three zeroed field ranges by start offset.
+    let sort_index: u64 = 1
+    while sort_index < range_count {
+        let key = ranges[sort_index]
+        let cursor = sort_index
+        while cursor > 0 && ranges[cursor - 1].start > key.start {
+            ranges[cursor] = ranges[cursor - 1]
+            cursor -= 1
+        }
+        ranges[cursor] = key
+        sort_index += 1
+    }
+
+    let digest_hash = std.crypto.Sha256.new()
+    let pos: u64 = 0
+    let range_index: u64 = 0
+    while range_index < range_count {
+        let range = ranges[range_index]
+        if range.start < pos {
+            if range.end > pos {
+                hash_zeroes(mut digest_hash, range.end - pos)
+                pos = range.end
+            }
+        } else {
+            if range.start > pos {
+                digest_hash.update(slice[pos..range.start])
+                pos = range.start
+            }
+            hash_zeroes(mut digest_hash, range.end - pos)
+            pos = range.end
+        }
+        range_index += 1
+    }
+    if pos < end {
+        digest_hash.update(slice[pos..end])
+    }
+    let digest = digest_hash.finish()
     let out = std.text.Builder.with_capacity(64)
     for i in 0..32 {
         let b = digest[i]

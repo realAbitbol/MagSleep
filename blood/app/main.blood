@@ -514,7 +514,6 @@ pub fn main() -> u8 {
         }
         state = build_status_ui(mut state)
         state = setup_sparkle(mut state)
-        state = refresh_state(mut state, true)
         set_ctx_ivar(delegate, ctx_addr)
         set_ctx_ivar(target, ctx_addr)
 

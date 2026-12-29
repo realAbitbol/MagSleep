@@ -34,6 +34,10 @@
 	<true/>
 	<key>NSSupportsSuddenTermination</key>
 	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>43200</integer>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/realAbitbol/MagSleep/master/appcast/appcast.xml</string>
 	<key>SUPublicEDKey</key>
