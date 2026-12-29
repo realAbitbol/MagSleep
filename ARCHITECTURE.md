@@ -53,7 +53,7 @@ Key characteristics:
 
 ## Tests and Verification
 
-- `blood test blood/core`: 41 tests covering config, protocol, SMC layout, framing, auth, command handler, live socket server (one request, split write, oversized, idle sweep, restart/rebind, 32-client cap), client acks/errors/timeouts/oversized, bounded process, Mach-O thin/fat hash + lipo fixture, helper lifecycle, sun schedule/day-night, daemon LED/display state.
+- `blood test` (workspace): 46 tests — 41 in `blood/core` covering config, protocol, SMC layout, framing, auth, command handler, live socket server (one request, split write, oversized, idle sweep, restart/rebind, 32-client cap), client acks/errors/timeouts/oversized, bounded process, Mach-O thin/fat hash + lipo fixture, helper lifecycle, sun schedule/day-night, daemon LED/display state; 5 in `blood/app` covering menu item image visibility, menu wiring, helper install argument ordering, percent-encoding and installer error detail.
 - `blood check blood/core blood/helper blood/app blood/tools/verify-key` (and root workspace) clean.
 - `scripts/build-app.sh` reproducible payload verification (CI two clean builds), cdhash pin, `bash -n`, YAML parse, `plutil -lint`, `scripts/doctor.sh`.
 - Manual privileged/UI smoke remains manual by design.

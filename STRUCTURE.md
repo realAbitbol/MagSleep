@@ -44,6 +44,7 @@ MagSleep/
 - `helper_manager.blood` — socket command wrapper, privileged scripts, connection confirmation, status details.
 - `applescript.blood` — five NSScriptCommand classes' IMPs and status/details payloads.
 - `ui_copy.blood` — exact titles, tooltips and dialog copy.
+- Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood` (5 tests: menu image visibility, menu wiring, helper install args, percent-encoding, installer error detail).
 
 **`blood/tools/verify-key` (`magsleep.verify_key`, entry `magsleep.verify_key.main`):**
 - Verifies `SPARKLE_EDDSA_KEY` derives `SUPublicEDKey` from `packaging/Info.plist`; exit 1 with guidance on errors.

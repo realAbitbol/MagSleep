@@ -14,7 +14,7 @@ macOS menu bar app (AppKit) that turns off the MagSafe LED on sleep, restores on
 - `workspace.blood` — Blood workspace (`magsleep.core`, `magsleep.helper`, `magsleep.app`, `magsleep.verify_key`, vendored `objc`)
 - `blood/core/` — `magsleep.core` shared library: constants/config codec/store, socket protocol/framing/peer auth/server/client, AppleSMC client, Mach-O content hash, helper lifecycle, sun schedule/day/night, bounded subprocess runner, daemon LED/display state machines, POSIX/IOKit FFI. Tests are sibling `*_tests.blood` files (41 tests).
 - `blood/helper/` — `magsleep.helper` privileged LaunchDaemon (`magsleep.helper.main`): IOKit/CoreFoundation power/display FFI, event loop, socket server integration, `--reset`/`--status`, config persistence, SMC writes, night schedule worker, SIGPIPE ignored.
-- `blood/app/` — `magsleep.app` menu bar app: `main.blood` entry/class registration/callbacks, `objc_support.blood` Objective-C/AppKit/Foundation/ServiceManagement/Sparkle selectors, `state.blood` AppContext + refresh/menu state, `ui.blood` menu/status item construction, `actions.blood` menu actions/startup/onboarding/alerts/Sparkle, `helper_manager.blood` socket/privileged script flows, `applescript.blood` NSScriptCommand handlers, `ui_copy.blood` exact UI strings.
+- `blood/app/` — `magsleep.app` menu bar app: `main.blood` entry/class registration/callbacks, `objc_support.blood` Objective-C/AppKit/Foundation/ServiceManagement/Sparkle selectors, `state.blood` AppContext + refresh/menu state, `ui.blood` menu/status item construction, `actions.blood` menu actions/startup/onboarding/alerts/Sparkle, `helper_manager.blood` socket/privileged script flows, `applescript.blood` NSScriptCommand handlers, `ui_copy.blood` exact UI strings. Tests are sibling `*_tests.blood` files (5 tests: menu image/visibility, menu wiring, helper install args, percent-encoding, installer error detail).
 - `blood/tools/verify-key/` — `magsleep.verify_key` Sparkle EdDSA key verifier.
 - `blood/third_party/objc/` — vendored `pkg/objc` 0.0.25 helpers (handles, ClassBuilder, libdispatch main queue, try/weak) so workspace checks are clean and class registration remains available.
 - `packaging/` — Info.plist template (version/build substituted), LaunchDaemon plist, AppleScript sdef, static `AppIcon.icns`.
@@ -66,7 +66,7 @@ magsleep-helper (root LaunchDaemon)
 
 ## Tests
 
-- `blood test blood/core`: 41 tests across config/protocol/SMC layout/socket framing/peer auth/command handler/socket server live integration/helper connection/helper lifecycle/Mach-O hashing (thin + fat32/fat64 + lipo fixture)/bounded process/time/sun schedule/day-night/daemon LED state/display power.
+- `blood test` (workspace): 46 tests total — `blood/core` 41 tests across config/protocol/SMC layout/socket framing/peer auth/command handler/socket server live integration/helper connection/helper lifecycle/Mach-O hashing (thin + fat32/fat64 + lipo fixture)/bounded process/time/sun schedule/day-night/daemon LED state/display power; `blood/app` 5 tests covering menu item image visibility, status menu wiring, helper install argument ordering, percent-encoding and installer error detail.
 - App: `blood check blood/app` + build; API smoke via AppleScript (`get led status`, `get led status details`).
 - Helper: build + `--status` JSON/read-only verification + `strings` printStatus marker.
 - `make doctor` and `bash -n`/YAML validation cover scripts and CI.

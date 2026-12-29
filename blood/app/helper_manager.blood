@@ -15,11 +15,16 @@ pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys 
     }
 }
 
-pub fn run_install_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn helper_install_args(resources: str, user: str, revision: str) -> Vec<str> {
     let args = Vec.new()
-    args.push(bundle_resource_path())
-    args.push(current_user_name())
-    args.push(bundled_revision())
+    args.push(resources.clone())
+    args.push(user.clone())
+    args.push(revision.clone())
+    args
+}
+
+pub fn run_install_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+    let args = helper_install_args(bundle_resource_path(), current_user_name(), bundled_revision())
     run_privileged_script("install-helper.sh", args)
 }
 

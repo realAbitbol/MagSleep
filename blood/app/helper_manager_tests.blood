@@ -1,0 +1,10 @@
+namespace magsleep.app
+
+
+test "helper install args match install-helper.sh contract" {
+    let args = helper_install_args("/Applications/MagSleep.app/Contents/Resources", "alice", "abc1234")
+    assert args.len() == 3
+    assert args[0] == "/Applications/MagSleep.app/Contents/Resources"
+    assert args[1] == "alice"
+    assert args[2] == "abc1234"
+}
