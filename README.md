@@ -35,6 +35,17 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 - **VirusTotal-scanned** — every release DMG is uploaded to VirusTotal before publishing; the badge above links to the current scan result
 - Lives quietly in the menu bar; the helper keeps working even if you quit the app
 
+## Why Blood?
+
+MagSleep is written in **Blood 0.0.25**. The menu-bar app is a native arm64 AppKit executable built by Blood, talking to AppKit, Foundation and the macOS runtime through direct Objective-C bindings. No Swift sources, SwiftPM dependencies, or Swift runtime linkage.
+
+Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
+
+- **Smaller app bundle**: about **4.8 MB** vs **5.2 MB** (~6% smaller, Sparkle framework included)
+- **Lower idle memory**: about **75–78 MB RSS** vs **90–98 MB RSS** (~16–23% less) while idle in the menu bar
+
+The standalone `magsleep-helper` binary is larger in the Blood build (~604 KB vs ~364 KB), so the size saving comes from the app bundle and runtime footprint rather than the helper executable itself.
+
 ## Requirements
 
 - Apple Silicon MacBook with **MagSafe 3** (2021 or later MacBook Pro / Air)
