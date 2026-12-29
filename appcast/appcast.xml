@@ -3,6 +3,22 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.2</title>
+            <pubDate>Tue, 29 Dec 2026 01:42:42 +0000</pubDate>
+            <sparkle:version>20261229013948</sparkle:version>
+            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Fixed
+
+- **"Check for Updates…" no longer terminates the app**: nullable Objective-C sender parameters (`checkForUpdates:`, `terminate:`, `makeKeyAndOrderFront:`) were declared as non-optional `ObjH`; passing an empty handle tripped the Blood Objective-C bridge assertion. They are now `Option<ObjH>` and called with `.None`.
+- **Restored menu item icons on macOS 27**: `NSMenuItem` hides images under the default `.automatic` `preferredImageVisibility`; menu items now opt into `.visible`, guarded with `respondsToSelector:` for macOS 15–26 compatibility.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.2/MagSleep-1.4.2.zip" length="2402313" type="application/octet-stream" sparkle:edSignature="IBmIR9RPwOz8qZsLFkm5hrYvotFBLy710bu1YcOL+Qzlm2NnDBd0ZdwlWQJSCm6e1sTLNp5raeky6r+D0u/1Aw=="/>
+        </item>
+        <item>
             <title>1.4.1</title>
             <pubDate>Tue, 29 Dec 2026 00:54:45 +0000</pubDate>
             <sparkle:version>20261228231525</sparkle:version>

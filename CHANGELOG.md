@@ -14,6 +14,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 
 - **"Check for Updates…" no longer terminates the app**: nullable Objective-C sender parameters (`checkForUpdates:`, `terminate:`, `makeKeyAndOrderFront:`) were declared as non-optional `ObjH`; passing an empty handle tripped the Blood Objective-C bridge assertion. They are now `Option<ObjH>` and called with `.None`.
 - **Restored menu item icons on macOS 27**: `NSMenuItem` hides images under the default `.automatic` `preferredImageVisibility`; menu items now opt into `.visible`, guarded with `respondsToSelector:` for macOS 15–26 compatibility.
+- VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/0219eff3858baba28cb8a1670315b3de1382d6e5e8ddc443152e8082850b6e2b/detection)
 
 ## [1.4.1] - 2026-12-28
 
