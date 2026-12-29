@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.6] - 2026-12-29
+
+### Fixed
+
+- **VirusTotal submission IDs**: `virustotal-scan.sh` now accepts opaque printable UTF-8 analysis IDs up to 1024 bytes and percent-encodes them for polling, instead of rejecting anything outside the old base64-only regex. Failure reasons now include `error.code` or the received ID length so API/network failures remain diagnosable without leaking response content.
+
 ## [1.4.5] - 2026-12-29
 
 ### Fixed
