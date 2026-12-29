@@ -81,7 +81,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.1.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.2.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -204,10 +204,10 @@ Building requires **Blood 0.0.25** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.1    # build dist/MagSleep.app
+make app VERSION=1.4.2    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.1    # dist/MagSleep-1.4.1.dmg
+make dmg VERSION=1.4.2    # dist/MagSleep-1.4.2.dmg
 ```
 
 ## Build targets

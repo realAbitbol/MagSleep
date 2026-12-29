@@ -8,6 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.2] - 2026-12-29
+
+### Fixed
+
+- **"Check for Updates…" no longer terminates the app**: nullable Objective-C sender parameters (`checkForUpdates:`, `terminate:`, `makeKeyAndOrderFront:`) were declared as non-optional `ObjH`; passing an empty handle tripped the Blood Objective-C bridge assertion. They are now `Option<ObjH>` and called with `.None`.
+- **Restored menu item icons on macOS 27**: `NSMenuItem` hides images under the default `.automatic` `preferredImageVisibility`; menu items now opt into `.visible`, guarded with `respondsToSelector:` for macOS 15–26 compatibility.
+
 ## [1.4.1] - 2026-12-28
 
 ### Fixed

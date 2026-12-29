@@ -89,7 +89,7 @@ pub fn run_uninstall_flow(mut state: AppContext) -> (AppContext, bool) needs { m
 
 pub fn terminate_app() needs { AppKitRaw } {
     let app = AppKitRaw.shared_application(AppKitRaw.nsapplication())
-    AppKitRaw.terminate(app, ObjH.zero())
+    AppKitRaw.terminate(app, .None)
 }
 
 pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
@@ -106,7 +106,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     objc.Runtime,
 } {
     if state.onboarding_active && state.onboarding_window.some() {
-        WindowRaw.window_show(state.onboarding_window, ObjH.zero())
+        WindowRaw.window_show(state.onboarding_window, .None)
         return state
     }
     let window_opt = WindowRaw.window_init(
@@ -262,7 +262,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     state.onboarding_allows_close = false
 
     WindowRaw.window_center(window)
-    WindowRaw.window_show(window, ObjH.zero())
+    WindowRaw.window_show(window, .None)
     let app = AppKitRaw.shared_application(AppKitRaw.nsapplication())
     AppKitRaw.activate(app, 1u8)
     state
@@ -455,7 +455,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
     }
     if tag == 6 {
         if state.update_controller.some() {
-            SparkleRaw.check_for_updates(state.update_controller, ObjH.zero())
+            SparkleRaw.check_for_updates(state.update_controller, .None)
         }
         return state
     }

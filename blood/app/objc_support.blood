@@ -77,7 +77,7 @@ priv extern service AppKitRaw {
     @objc("setDelegate:") fn set_delegate(obj: ObjH, delegate: ObjH)
     @objc("activateIgnoringOtherApps:") fn activate(obj: ObjH, flag: u8)
     @objc("run") fn run(obj: ObjH)
-    @objc("terminate:") fn terminate(obj: ObjH, sender: ObjH)
+    @objc("terminate:") fn terminate(obj: ObjH, sender: Option<ObjH>)
     @objc("setMainMenu:") fn set_main_menu(obj: ObjH, menu: ObjH)
 
     @objc_class("NSMenu") fn nsmenu() -> ObjH
@@ -97,6 +97,8 @@ priv extern service AppKitRaw {
     @objc("setHidden:") fn item_set_hidden(obj: ObjH, value: u8)
     @objc("setToolTip:") fn item_set_tooltip(obj: ObjH, tip: ObjH)
     @objc("setImage:") fn item_set_image(obj: ObjH, image: ObjH)
+    @objc("setPreferredImageVisibility:") fn item_set_image_visibility(obj: ObjH, visibility: i64)
+    @objc("respondsToSelector:") fn responds_to_selector(obj: ObjH, sel: objc.ObjcSel) -> u8
     @objc("setTitle:") fn item_set_title(obj: ObjH, title: ObjH)
 
     @objc_class("NSImage") fn nsimage() -> ObjH
@@ -154,7 +156,7 @@ priv extern service ServiceManagementRaw {
 priv extern service SparkleRaw {
     @objc_class("SPUStandardUpdaterController") fn controller_class() -> ObjH
     @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn controller_init(obj: ObjH, starting: u8, updater_delegate: Option<ObjH>, user_driver_delegate: Option<ObjH>) -> Option<ObjH>
-    @objc("checkForUpdates:") fn check_for_updates(obj: ObjH, sender: ObjH)
+    @objc("checkForUpdates:") fn check_for_updates(obj: ObjH, sender: Option<ObjH>)
 }
 
 priv extern service DispatchRaw {
@@ -174,7 +176,7 @@ priv extern service WindowRaw {
     @objc("setDelegate:") fn window_set_delegate(obj: ObjH, delegate: ObjH)
     @objc("setContentView:") fn window_set_content_view(obj: ObjH, view: ObjH)
     @objc("center") fn window_center(obj: ObjH)
-    @objc("makeKeyAndOrderFront:") fn window_show(obj: ObjH, sender: ObjH)
+    @objc("makeKeyAndOrderFront:") fn window_show(obj: ObjH, sender: Option<ObjH>)
     @objc("close") fn window_close(obj: ObjH)
     @objc("isVisible") fn window_is_visible(obj: ObjH) -> u8
 }
@@ -304,12 +306,17 @@ pub fn set_item_tooltip(item: ObjH, tip: str) needs { AppKitRaw, FoundationRaw, 
     AppKitRaw.item_set_tooltip(item, nsstring_or_empty(tip))
 }
 
-pub fn set_item_image(item: ObjH, symbol: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+pub fn set_item_image(item: ObjH, symbol: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena, objc.Runtime } {
     let name = nsstring_or_empty(symbol)
     match AppKitRaw.system_image(AppKitRaw.nsimage(), name, nsstring_or_empty("")) {
         .Some(image) => {
-            AppKitRaw.image_set_template(image, 1u8)
             AppKitRaw.item_set_image(item, image)
+            // macOS 27 hides menu item images by default (NSMenuItem.ImageVisibility.Automatic).
+            // Opt into visible images when the API exists; older systems ignore this path.
+            let visibility_sel = selector_or_empty("setPreferredImageVisibility:")
+            if AppKitRaw.responds_to_selector(item, visibility_sel) != 0u8 {
+                AppKitRaw.item_set_image_visibility(item, 1)
+            }
         }
         .None => {}
     }
