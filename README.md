@@ -21,7 +21,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 </div>
 
 <div align="center">
-<img width="440" height="600" alt="Screenshot 2026-08-08 at 04-28-07" src="https://github.com/user-attachments/assets/80ac5236-0ac9-4282-aa96-4d36306b2c93" />
+<img width="440" height="600" alt="MagSleep menu bar menu showing Sleep Mode, Always Off, Disabled, Launch at Login, Night Schedule, Check for Updates, Report a Problem, Uninstall, About, Buy me a coffee, and Quit MagSleep" src="https://github.com/user-attachments/assets/80ac5236-0ac9-4282-aa96-4d36306b2c93" />
 </div>
 
 ## Features
@@ -201,6 +201,17 @@ sudo rm -rf /tmp/magsleep
 ## Support ☕
 
 If MagSleep keeps your nights a little darker, you can [buy me a coffee](https://ko-fi.com/realabitbol).
+
+## Contributing
+
+Bug reports, fixes, tests, documentation, AppleScript feedback, and
+accessibility reports are welcome.
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- Use the issue templates for reproducible bugs and feature requests.
+- Report security issues privately through [SECURITY.md](SECURITY.md), never in a public issue.
+- Participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
+- See [ACCESSIBILITY.md](ACCESSIBILITY.md) for current accessibility support, known limitations, and how to report barriers.
 
 ---
 

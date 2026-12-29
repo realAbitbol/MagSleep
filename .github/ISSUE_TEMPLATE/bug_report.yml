@@ -1,0 +1,99 @@
+name: Bug report
+description: Report a reproducible problem in MagSleep
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Do not include passwords, personal
+        data, or security vulnerabilities in this form. For a vulnerability,
+        use the private advisory link on the previous page.
+  - type: checkboxes
+    id: preliminary
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability report.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: MagSleep version
+      description: From **About MagSleep…**.
+      placeholder: "1.4.6"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: "macOS 27.0, MacBook Pro (M1, 2021)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App menu or onboarding UI
+        - Helper installation or update
+        - Sleep / wake / display detection
+        - Night Schedule
+        - Always Off or mode switching
+        - AppleScript or automation
+        - Sparkle or app updates
+        - Diagnostics or logs
+        - Accessibility
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: helper
+    attributes:
+      label: Helper status
+      description: From **About MagSleep…**, the menu-bar tooltip, or `make doctor`.
+      placeholder: "Installed / running / current or outdated / unknown"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the exact sequence that triggers the problem.
+      placeholder: |
+        1. Start MagSleep
+        2. Click ...
+        3. Change ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include any error message, dialog text, or whether an admin prompt appeared.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Output of `make doctor` and relevant log tails, with personal information removed.
+      render: shell
+      placeholder: |
+        make doctor
+        tail -n 100 ~/Library/Logs/MagSleep/app.log
+        tail -n 100 /Library/Logs/MagSleep/helper.log
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, charger/MagSafe details, or anything else useful.
