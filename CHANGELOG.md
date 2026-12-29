@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Internal
 
 - **Reduced `std.Unsafe` footprint**: `magsleep.core` and `magsleep.helper` no longer require `std.Unsafe`. The SMC task port now uses the `task_self_trap` FFI call instead of `dlsym` plus a raw pointer read, and AppleScript command dispatch moved into the Objective-C callback bridge so `applescript.blood`, `actions.blood` and `objc_support.blood` are free of `std.Unsafe`. Remaining unsafe code is isolated to `blood/app/main.blood` and vendored `pkg/objc` class registration.
+- VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/3a3b2395ca8fa5c29010ddf58b60149645dfae9a2d2551fa32f0dca03915a832/detection)
 
 ## [1.4.2] - 2026-12-29
 
