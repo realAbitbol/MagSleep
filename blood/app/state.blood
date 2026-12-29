@@ -246,7 +246,7 @@ pub fn status_symbol(state: AppContext) -> str {
     }
     match state.mode {
         .Sleep => "moon.zzz"
-        .NightSchedule => "moon.stars"
+        .NightSchedule => "sunset"
         .AlwaysOff => "bolt.slash"
     }
 }

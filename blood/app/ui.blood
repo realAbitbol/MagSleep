@@ -35,7 +35,7 @@ pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, B
     AppKitRaw.menu_add_item(menu, make_separator())
 
     let sleep_item = add_menu_item(menu, target, TITLE_SLEEP, "", MENU_TAG_SLEEP, "moon.zzz", TIP_SLEEP) ?? ObjH.zero()
-    let night_item = add_menu_item(menu, target, TITLE_NIGHT, "", MENU_TAG_NIGHT, "moon.stars", TIP_NIGHT) ?? ObjH.zero()
+    let night_item = add_menu_item(menu, target, TITLE_NIGHT, "", MENU_TAG_NIGHT, "sunset", TIP_NIGHT) ?? ObjH.zero()
     let always_item = add_menu_item(menu, target, TITLE_ALWAYS_OFF, "", MENU_TAG_ALWAYS_OFF, "bolt.slash", TIP_ALWAYS_OFF) ?? ObjH.zero()
     AppKitRaw.menu_add_item(menu, make_separator())
 

@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.8] - 2026-12-29
+
+### Changed
+
+- Use the distinct `sunset` SF Symbol for Night Schedule in the menu and menu bar, instead of the similar `moon.stars` icon used by Sleep Mode.
+
 ## [1.4.7] - 2026-12-29
 
 ### Changed

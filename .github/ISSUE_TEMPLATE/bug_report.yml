@@ -24,7 +24,7 @@ body:
     attributes:
       label: MagSleep version
       description: From **About MagSleep…**.
-      placeholder: "1.4.7"
+      placeholder: "1.4.8"
     validations:
       required: true
   - type: input

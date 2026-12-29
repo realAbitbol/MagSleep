@@ -21,7 +21,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 </div>
 
 <div align="center">
-<img width="440" height="600" alt="MagSleep menu bar menu" src="https://github.com/user-attachments/assets/80ac5236-0ac9-4282-aa96-4d36306b2c93" />
+<img width="440" height="502" alt="MagSleep menu bar menu showing Sleep Mode, Night Schedule, Always Off, Launch at Login, Check for Updates, Uninstall MagSleep, Buy me a coffee, About MagSleep, and Quit MagSleep" src="Documentation/menu.png" />
 </div>
 
 ## Features
@@ -91,7 +91,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.7.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.8.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -220,10 +220,10 @@ Building requires **Blood 0.0.26** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.7    # build dist/MagSleep.app
+make app VERSION=1.4.8    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.7    # dist/MagSleep-1.4.7.dmg
+make dmg VERSION=1.4.8    # dist/MagSleep-1.4.8.dmg
 ```
 
 ## Build targets

@@ -40,7 +40,7 @@ test "status title and symbol precedence" {
     night.loaded = true
     night.mode = .NightSchedule
     assert status_title(night) == "Night Schedule Active"
-    assert status_symbol(night) == "moon.stars"
+    assert status_symbol(night) == "sunset"
 
     let always = AppContext {}
     always.installed = true
