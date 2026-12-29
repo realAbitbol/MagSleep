@@ -114,6 +114,7 @@ pub fn four_cc(code: str) -> u32 fails { SMCError } {
 }
 
 pub extern service SmcSys {
+    fn task_self_trap() -> u32 = "task_self_trap";
     fn IOServiceMatching(name: PathC) -> u64 = "IOServiceMatching";
     fn IOServiceGetMatchingService(main_port: u32, matching: u64) -> u32 = "IOServiceGetMatchingService";
     fn IOServiceOpen(service: u32, owning_task: u32, type_: u32, mut connection: U32Box) -> i32 = "IOServiceOpen";
@@ -127,15 +128,6 @@ pub extern service SmcSys {
         mut output: SMCParamStruct,
         mut output_count: U64Box,
     ) -> i32 = "IOConnectCallStructMethod";
-}
-
-fn mach_task_self_port() -> u32 needs { PosixSys, std.Unsafe } {
-    let symbol = PathC.from_str("mach_task_self_") ?? return 0
-    let addr = PosixSys.dlsym(0xfffffffffffffffe, symbol)
-    if addr == 0 {
-        return 0
-    }
-    std.ffi.Ptr<u32>.from_raw(addr).read()
 }
 
 pub struct SMCConnection {
@@ -157,12 +149,12 @@ fn smc_call(connection: u32, input: SMCParamStruct) -> SMCParamStruct needs { Sm
     output
 }
 
-pub fn SMCConnection.open() -> SMCConnection needs { PosixSys, SmcSys, std.Unsafe } fails { SMCError } {
+pub fn SMCConnection.open() -> SMCConnection needs { SmcSys } fails { SMCError } {
     let size = std.mem.size_of<SMCParamStruct>()
     if size != 80 {
         fail .UnexpectedLayout(size)
     }
-    let task = mach_task_self_port()
+    let task = SmcSys.task_self_trap()
     let name = PathC.from_str("AppleSMC") ?? fail .ServiceNotFound
     let matching = SmcSys.IOServiceMatching(name)
     let service = SmcSys.IOServiceGetMatchingService(0, matching)
@@ -236,7 +228,7 @@ pub fn SMCConnection.write_byte(mut conn: SMCConnection, key: str, value: u8) ->
     let _ = smc_call(conn.connection, request)?
 }
 
-pub fn SMC.key_info(key: str) -> (u32, str) needs { PosixSys, SmcSys, std.Unsafe } fails { SMCError } {
+pub fn SMC.key_info(key: str) -> (u32, str) needs { SmcSys } fails { SMCError } {
     let conn = SMCConnection.open()?
     let result = try {
         let info = conn.key_info(key)?
@@ -251,7 +243,7 @@ pub fn SMC.key_info(key: str) -> (u32, str) needs { PosixSys, SmcSys, std.Unsafe
     result
 }
 
-pub fn SMC.write_byte(key: str, value: u8) -> () needs { PosixSys, SmcSys, std.Unsafe } fails { SMCError } {
+pub fn SMC.write_byte(key: str, value: u8) -> () needs { SmcSys } fails { SMCError } {
     let conn = SMCConnection.open()?
     let outcome = try {
         conn.write_byte(key, value)?
@@ -266,7 +258,7 @@ pub fn SMC.write_byte(key: str, value: u8) -> () needs { PosixSys, SmcSys, std.U
     let _ = outcome
 }
 
-pub fn MagSafeLED.set(color: MagSafeColor) -> () needs { PosixSys, SmcSys, std.Unsafe } fails { SMCError } {
+pub fn MagSafeLED.set(color: MagSafeColor) -> () needs { SmcSys } fails { SMCError } {
     SMC.write_byte(SMC_MAGSAFE_KEY, color.raw_value())?
 }
 
@@ -274,7 +266,7 @@ pub fn MagSafeLED.set_using(mut connection: SMCConnection, color: MagSafeColor) 
     connection.write_byte(SMC_MAGSAFE_KEY, color.raw_value())?
 }
 
-pub fn MagSafeLED.is_supported() -> bool needs { PosixSys, SmcSys, std.Unsafe } {
+pub fn MagSafeLED.is_supported() -> bool needs { SmcSys } {
     let opened = try {
         let conn = SMCConnection.open()?
         let ok = try {

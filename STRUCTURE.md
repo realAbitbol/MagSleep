@@ -36,13 +36,13 @@ MagSleep/
 - `config_io.blood`, `log.blood`.
 
 **`blood/app` (`magsleep.app`, entry `magsleep.app.main`):**
-- `main.blood` — class registration, single-instance check, NSApplication setup, callbacks.
-- `objc_support.blood` — custom `ObjH` handles, `@objc` services for Foundation/AppKit/ServiceManagement/Sparkle/Command, class registration helpers, menu/alert/URL helpers.
+- `main.blood` — class registration, single-instance check, NSApplication setup, callbacks, AppleScript command IMP shims and the raw ObjC callback bridge. The only app file requiring `std.Unsafe`.
+- `objc_support.blood` — custom `ObjH` handles, `@objc` services for Foundation/AppKit/ServiceManagement/Sparkle/Command, and safe menu/alert/URL helpers.
 - `state.blood` — Copy `AppContext`, helper/config/upgrade evaluation, menu/status refresh.
 - `ui.blood` — status item/menu construction and main menu.
 - `actions.blood` — menu actions, startup/onboarding/update prompts, install/uninstall flows, Sparkle setup.
 - `helper_manager.blood` — socket command wrapper, privileged scripts, connection confirmation, status details.
-- `applescript.blood` — five NSScriptCommand classes' IMPs and status/details payloads.
+- `applescript.blood` — status/details payloads and safe AppleScript command logic.
 - `ui_copy.blood` — exact titles, tooltips and dialog copy.
 - Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood` (5 tests: menu image visibility, menu wiring, helper install args, percent-encoding, installer error detail).
 

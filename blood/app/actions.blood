@@ -570,7 +570,6 @@ pub fn setup_sparkle(mut state: AppContext) -> AppContext needs { FoundationRaw,
 
 pub fn startup_checks(mut state: AppContext) -> AppContext needs {
     magsleep.core.PosixSys,
-    std.Unsafe,
     AppKitRaw,
     ButtonRaw,
     FoundationRaw,

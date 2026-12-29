@@ -239,14 +239,6 @@ pub fn selector_or_empty(name: str) -> objc.ObjcSel needs { objc.Runtime, std.me
     }
 }
 
-pub fn ptr_from_obj(obj: ObjH) -> Option<std.ffi.Ptr<u8>> needs { std.Unsafe } {
-    if obj.is_none() {
-        .None
-    } else {
-        .Some(std.ffi.Ptr.from_raw<u8>(obj.raw))
-    }
-}
-
 pub fn nsstring(text: str) -> Result<ObjH, std.Malformed> needs { FoundationRaw, std.mem.Arena } {
     let c = try { std.ffi.CStr.from_str(text)? } catch { e => return .Err(e) }
     .Ok(FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), c))
@@ -442,96 +434,6 @@ pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> (bool, s
 
 // MARK: - Class registration helpers
 
-pub fn register_method_one_arg(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
-pub fn register_method_zero_arg(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
-pub fn register_method_imp_one_arg(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
-pub fn register_method_i64_arg(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
-pub fn register_method_ptr_zero(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
-pub fn register_method_bool_arg(
-    mut builder: objc.ClassBuilder,
-    sel_name: str,
-    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>,
-    types: str,
-) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
-    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
-    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>(imp) ?? return .Err(objc.ClassError.NullImp)
-    objc.add_method(mut builder, sel, impl, types)
-}
-
 pub fn add_ctx_ivar(mut builder: objc.ClassBuilder) -> Result<(), objc.ClassError> needs { objc.ClassRuntime } {
     objc.add_ivar(mut builder, "_ctx", 8u64, 8u64, objc.ENC_U64)
-}
-
-pub fn set_ctx_ivar(obj: ObjH, addr: u64) needs { objc.ClassRuntime, std.Unsafe, std.mem.Arena } {
-    if obj.is_none() {
-        return
-    }
-    let ptr = std.ffi.Ptr.from_raw<u8>(obj.raw)
-    objc.with_receiver<()>(ptr, |id| {
-        let cls = objc.object_class<objc.AnyObj>(id) ?? return
-        match objc.class_ivar(cls, "_ctx") {
-            .Some(iv) => objc.ivar_set<u64, objc.AnyObj>(id, iv, addr)
-            .None => {}
-        }
-    })
-}
-
-pub fn read_ctx_addr(this: std.ffi.Ptr<u8>) -> u64 needs { objc.ClassRuntime, std.mem.Arena, std.Unsafe } {
-    objc.with_receiver<u64>(this, |id| {
-        let cls = objc.object_class<objc.AnyObj>(id) ?? return 0u64
-        match objc.class_ivar(cls, "_ctx") {
-            .Some(iv) => objc.ivar_get<u64, objc.AnyObj>(id, iv)
-            .None => 0u64
-        }
-    })
 }

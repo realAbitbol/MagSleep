@@ -54,6 +54,82 @@ fn read_callback_state(this: std.ffi.Ptr<u8>) -> (u64, AppContext) needs { std.U
     (addr, read_state(addr))
 }
 
+fn ptr_from_obj(obj: ObjH) -> Option<std.ffi.Ptr<u8>> needs { std.Unsafe } {
+    if obj.is_none() {
+        .None
+    } else {
+        .Some(std.ffi.Ptr.from_raw<u8>(obj.raw))
+    }
+}
+
+fn set_ctx_ivar(obj: ObjH, addr: u64) needs { objc.ClassRuntime, std.Unsafe, std.mem.Arena } {
+    if obj.is_none() {
+        return
+    }
+    let ptr = std.ffi.Ptr.from_raw<u8>(obj.raw)
+    objc.with_receiver<()>(ptr, |id| {
+        let cls = objc.object_class<objc.AnyObj>(id) ?? return
+        match objc.class_ivar(cls, "_ctx") {
+            .Some(iv) => objc.ivar_set<u64, objc.AnyObj>(id, iv, addr)
+            .None => {}
+        }
+    })
+}
+
+fn read_ctx_addr(this: std.ffi.Ptr<u8>) -> u64 needs { objc.ClassRuntime, std.mem.Arena, std.Unsafe } {
+    objc.with_receiver<u64>(this, |id| {
+        let cls = objc.object_class<objc.AnyObj>(id) ?? return 0u64
+        match objc.class_ivar(cls, "_ctx") {
+            .Some(iv) => objc.ivar_get<u64, objc.AnyObj>(id, iv)
+            .None => 0u64
+        }
+    })
+}
+
+fn register_method_imp_one_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+fn register_method_i64_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+fn register_method_ptr_zero(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Option<std.ffi.Ptr<u8>>>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
+fn register_method_bool_arg(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
 @c_fn("ms_app_finished")
 pub fn app_finished(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _notification: std.ffi.Ptr<u8>) {
     provide {
@@ -164,7 +240,6 @@ pub fn onboarding_install_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender:
 @c_fn("ms_onboarding_cancel")
 pub fn onboarding_cancel_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) {
     provide {
-        std.Unsafe,
         std.mem.Arena,
         objc.ClassRuntime,
         AppKitRaw,
@@ -205,6 +280,45 @@ pub fn window_should_close_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender
     provide { std.Unsafe, std.mem.Arena, objc.ClassRuntime } {
         let (_, state) = read_callback_state(this)
         onboarding_should_close(state)
+    }
+}
+
+@c_fn("ms_set_mode_impl")
+pub fn set_mode_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        let result = set_mode_command(self_h)
+        ptr_from_obj(result)
+    }
+}
+
+@c_fn("ms_turn_off_impl")
+pub fn turn_off_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        ptr_from_obj(turn_off_command(self_h))
+    }
+}
+
+@c_fn("ms_turn_on_impl")
+pub fn turn_on_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        let self_h = ObjH.from_raw(this.raw())
+        ptr_from_obj(turn_on_command(self_h))
+    }
+}
+
+@c_fn("ms_get_status_impl")
+pub fn get_status_impl(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        ptr_from_obj(get_status_command())
+    }
+}
+
+@c_fn("ms_get_details_impl")
+pub fn get_details_impl(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+        ptr_from_obj(get_status_details_command())
     }
 }
 

@@ -52,7 +52,6 @@ priv fn set_led(mut d: Daemon, color: magsleep.core.MagSafeColor) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
 } {
     if d.smc.is_none() {
         let opened = try { magsleep.core.SMCConnection.open()? } catch { e => {
@@ -92,7 +91,6 @@ priv fn apply_mode(mut d: Daemon) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
 } {
     let night = is_night_now(d.sun_schedule)
     match d.led_state.write_decision(d.config, night) {
@@ -105,7 +103,6 @@ priv fn set_display_asleep(mut d: Daemon, asleep: bool) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
 } {
     if asleep == d.led_state.is_display_asleep {
         return
@@ -119,7 +116,6 @@ priv fn poll_display_power(mut d: Daemon) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
     HelperSys,
 } {
     let framebuffers = read_mobile_framebuffers()
@@ -134,7 +130,6 @@ priv fn reassert_active_mode(mut d: Daemon) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
     HelperSys,
 } {
     let live: Option<bool> = if d.led_state.is_sleeping {
@@ -157,7 +152,6 @@ priv fn handle_power_message(mut d: Daemon, msg_type: u32, arg: u64) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
     HelperSys,
 } {
     if msg_type == POWER_CAN_SYSTEM_SLEEP {
@@ -180,7 +174,6 @@ priv fn handle_display_message(mut d: Daemon, msg_type: u32) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
 } {
     if msg_type == DISPLAY_DEVICE_WILL_POWER_OFF {
         set_display_asleep(mut d, true)
@@ -219,7 +212,6 @@ priv fn drain_wake(mut d: Daemon) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
     HelperSys,
 } {
     let events = read_wake_events(d.wake_read_fd)
@@ -244,7 +236,6 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
-    std.Unsafe,
     HelperSys,
 } {
     let fd = incoming.fd
@@ -359,7 +350,6 @@ pub fn run_daemon() -> u8 needs {
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
     HelperSys,
-    std.Unsafe,
 } {
     std.sys.Process.ignore_sigpipe()
     log_info("starting")

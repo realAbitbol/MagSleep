@@ -189,7 +189,6 @@ pub fn PathC.from_str(path: str) -> Option<PathC> {
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(ptr: std.ffi.MutPtr<u8>) = "free";
     fn getuid() -> u32 = "getuid";
-    fn dlsym(handle: u64, symbol: PathC) -> u64 = "dlsym";
     fn pipe(mut fds: I32Pair) -> i32 fails { std.os.Errno } = "pipe";
 }
 
