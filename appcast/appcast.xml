@@ -3,6 +3,21 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.8</title>
+            <pubDate>Tue, 29 Dec 2026 20:24:31 +0000</pubDate>
+            <sparkle:version>20261229173031</sparkle:version>
+            <sparkle:shortVersionString>1.4.8</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Use the distinct `sunset` SF Symbol for Night Schedule in the menu and menu bar, instead of the similar `moon.stars` icon used by Sleep Mode.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.8/MagSleep-1.4.8.zip" length="2444636" type="application/octet-stream" sparkle:edSignature="q1rMcVumbXsKZjvMj1L69jKStu9BsNuTViYHEBs3gT7Q5JEeRmZ48JLDkK9xt8dJjAk9aOYnZc579dnZggU4Ag=="/>
+        </item>
+        <item>
             <title>1.4.7</title>
             <pubDate>Tue, 29 Dec 2026 17:20:15 +0000</pubDate>
             <sparkle:version>20261229170130</sparkle:version>
@@ -39,21 +54,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.6/MagSleep-1.4.6.zip" length="2439212" type="application/octet-stream" sparkle:edSignature="1qS/b43rxvQJXmJBOl2rwc5602QfOk9kcTOloa7fbihj81Hk64acCZVy7rauodEVZvW8OdzMTrjlmY3YtBCoAQ=="/>
-        </item>
-        <item>
-            <title>1.4.5</title>
-            <pubDate>Tue, 29 Dec 2026 13:17:10 +0000</pubDate>
-            <sparkle:version>20261229130632</sparkle:version>
-            <sparkle:shortVersionString>1.4.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Fixed
-
-- **Blood test cache enabled**: removed the unused `-Wl,-rpath,@executable_path/../Frameworks` linker flag from the app and helper package manifests; Sparkle is loaded at runtime via `NSBundle`, neither binary links it, and Blood's test-cache validator had rejected the `@executable_path` path, disabling the test verdict cache.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.5/MagSleep-1.4.5.zip" length="2439210" type="application/octet-stream" sparkle:edSignature="x/No92NsddOxgyJEppqsOm6smvNns+KLPLLsxGCVDoTVKcXHM2t8rQRCw2tw7UADurtTPTCus75pMMnx8SHXBQ=="/>
         </item>
         <item>
             <title>1.3.8</title>

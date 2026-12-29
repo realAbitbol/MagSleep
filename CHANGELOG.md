@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Changed
 
 - Use the distinct `sunset` SF Symbol for Night Schedule in the menu and menu bar, instead of the similar `moon.stars` icon used by Sleep Mode.
+- VirusTotal scan of the DMG: [0 malicious / 74 engines](https://www.virustotal.com/gui/file/c1d60ef8153f27ee3afe38056140e64d6865dcf177b31ad1dcf6ffa718d2242c/detection)
 
 ## [1.4.7] - 2026-12-29
 
