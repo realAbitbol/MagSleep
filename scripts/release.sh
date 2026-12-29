@@ -33,6 +33,12 @@ if [ -z "$BRANCH" ]; then
     echo "error: not on a branch (detached HEAD); check out a branch first" >&2
     exit 1
 fi
+# CI's gate only accepts a tag whose commit is reachable from origin/master,
+# so refuse to create a release from any other branch up front.
+if [ "$BRANCH" != "master" ]; then
+    echo "error: releases must be created from master (current branch: $BRANCH)" >&2
+    exit 1
+fi
 # Clean-tree guard: the release must be reproducible from the pushed commit.
 if ! git diff --quiet || ! git diff --cached --quiet \
     || [ -n "$(git ls-files --others --exclude-standard)" ]; then
@@ -44,7 +50,8 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     echo "error: tag $TAG already exists" >&2
     exit 1
 fi
-if git ls-remote --tags origin "$TAG" 2>/dev/null | grep -q "refs/tags/$TAG"; then
+REMOTE_TAG_REFS="$(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null | awk '{print $2}')"
+if [[ $'\n'"$REMOTE_TAG_REFS"$'\n' == *$'\n'"refs/tags/$TAG"$'\n'* ]]; then
     echo "error: tag $TAG already exists on origin" >&2
     exit 1
 fi

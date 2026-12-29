@@ -52,6 +52,14 @@ test "framing extracts first line and newline rules" {
     }
 }
 
+test "socket address rejects embedded nul" {
+    let result = make_sock_addr("/tmp/a\u{0}b")
+    match result {
+        .Err(e) => assert e == .InvalidPath
+        .Ok(_) => assert false,
+    }
+}
+
 test "peer authorization is fail closed" {
     assert is_peer_allowed(.Some(0), .Some(501))
     assert is_peer_allowed(.Some(0), .None)

@@ -13,7 +13,81 @@ pub struct WakeEvent {
     pub arg: u64
 }
 
+@derive(Copy, Eq, Show)
+pub struct LogLimiter {
+    pub last_ms: u64 = 0
+    pub suppressed: u64 = 0
+    pub has_logged: bool = false
+}
+
+// Records one event and reports whether it should be logged now. The first
+// event is always emitted; later ones are emitted at most once per interval,
+// carrying the number of events suppressed since the previous log line.
+pub fn LogLimiter.record(mut limiter: LogLimiter, now_ms: u64, interval_ms: u64) -> (bool, u64) {
+    limiter.suppressed += 1
+    let emit = !limiter.has_logged || now_ms < limiter.last_ms || now_ms - limiter.last_ms >= interval_ms
+    if emit {
+        let suppressed_before = limiter.suppressed - 1
+        limiter.last_ms = now_ms
+        limiter.has_logged = true
+        limiter.suppressed = 0
+        (true, suppressed_before)
+    } else {
+        (false, 0)
+    }
+}
+
+pub struct WakeBuffer {
+    pub bytes: [u8; 64]
+    pub len: u64
+}
+
+pub fn WakeBuffer.new() -> WakeBuffer {
+    WakeBuffer { bytes: [0; 64], len: 0 }
+}
+
+pub fn parse_wake_record(rec: [u8; 16]) -> WakeEvent {
+    let tag: u32 = rec[0].to_u32() | (rec[1].to_u32() << 8) | (rec[2].to_u32() << 16) | (rec[3].to_u32() << 24)
+    let msg: u32 = rec[4].to_u32() | (rec[5].to_u32() << 8) | (rec[6].to_u32() << 16) | (rec[7].to_u32() << 24)
+    let arg: u64 = 0
+    for i in 0..8 {
+        arg = arg | (rec[8 + i].to_u64() << (i * 8))
+    }
+    WakeEvent { tag: tag, msg_type: msg, arg: arg }
+}
+
+// Appends arbitrary bytes from the wake pipe and yields every complete 16-byte
+// record, keeping any partial trailing record for the next read.
+pub fn WakeBuffer.push(mut b: WakeBuffer, chunk: [u8; 64], chunk_len: u64) -> Vec<WakeEvent> {
+    let events: Vec<WakeEvent> = Vec.new()
+    for i in 0..chunk_len {
+        if b.len >= 64 {
+            let keep = b.len - 16
+            for j in 0..keep {
+                b.bytes[j] = b.bytes[16 + j]
+            }
+            b.len = keep
+        }
+        b.bytes[b.len] = chunk[i]
+        b.len += 1
+        if b.len >= 16 {
+            let rec: [u8; 16] = [0; 16]
+            for j in 0..16 {
+                rec[j] = b.bytes[j]
+            }
+            events.push(parse_wake_record(rec))
+            let rem = b.len - 16
+            for j in 0..rem {
+                b.bytes[j] = b.bytes[16 + j]
+            }
+            b.len = rem
+        }
+    }
+    events
+}
+
 priv const STATUS_MARKER_TEXT: str = "printStatus"
+priv const NOISY_LOG_INTERVAL_MS: u64 = 60_000
 
 pub struct Daemon {
     pub config: magsleep.core.DaemonConfig
@@ -29,11 +103,22 @@ pub struct Daemon {
     pub display_notifier: u32
     pub wake_read_fd: i32
     pub wake_write_fd: i32
+    pub wake_buf: WakeBuffer
     pub display_polling: bool
+    pub auth_log: LogLimiter
+    pub malformed_log: LogLimiter
+    pub sun_refresh_requested: bool
 }
 
 priv fn is_night_now(schedule: Option<magsleep.core.SunSchedule>) -> bool needs { magsleep.core.PosixSys } {
-    magsleep.core.DayNight.is_night_default(magsleep.core.now_epoch_seconds(), schedule)
+    let now = magsleep.core.now_epoch_seconds()
+    let fresh: Option<magsleep.core.SunSchedule> = match schedule {
+        .Some(s) => {
+            if s.is_fresh(now) { .Some(s) } else { .None }
+        }
+        .None => .None,
+    }
+    magsleep.core.DayNight.is_night(now, fresh, .Some((20, 7)))
 }
 
 priv fn log_throttled(mut d: Daemon, message: str) needs { std.sys.Stdio } {
@@ -166,6 +251,8 @@ priv fn handle_power_message(mut d: Daemon, msg_type: u32, arg: u64) needs {
         log_info("system woke; handing MagSafe LED back to macOS")
         d.led_state.set_sleeping(false)
         d.led_state.set_display_asleep(false)
+        d.sun_schedule = .None
+        d.sun_refresh_requested = true
         apply_mode(mut d)
     }
 }
@@ -182,22 +269,16 @@ priv fn handle_display_message(mut d: Daemon, msg_type: u32) needs {
     }
 }
 
-priv fn read_wake_events(fd: i32) -> Vec<WakeEvent> needs { magsleep.core.PosixSys } {
-    let out = Vec.new()
-    let rec: [u8; 16] = [0; 16]
+priv fn read_wake_events(mut d: Daemon) -> Vec<WakeEvent> needs { magsleep.core.PosixSys } {
+    let out: Vec<WakeEvent> = Vec.new()
+    let chunk: [u8; 64] = [0; 64]
     loop {
-        match magsleep.core.read_step(fd, mut rec) {
+        match magsleep.core.read_step(d.wake_read_fd, mut chunk) {
             .Moved(n) => {
-                if n != 16 {
-                    continue
+                let events = d.wake_buf.push(chunk, n)
+                for event in events {
+                    out.push(event)
                 }
-                let tag: u32 = rec[0].to_u32() | (rec[1].to_u32() << 8) | (rec[2].to_u32() << 16) | (rec[3].to_u32() << 24)
-                let msg: u32 = rec[4].to_u32() | (rec[5].to_u32() << 8) | (rec[6].to_u32() << 16) | (rec[7].to_u32() << 24)
-                let arg: u64 = 0
-                for i in 0..8 {
-                    arg = arg | (rec[8 + i].to_u64() << (i * 8))
-                }
-                out.push(WakeEvent { tag: tag, msg_type: msg, arg: arg })
             }
             .Retry => {}
             .Blocked => break,
@@ -214,13 +295,22 @@ priv fn drain_wake(mut d: Daemon) needs {
     magsleep.core.SmcSys,
     HelperSys,
 } {
-    let events = read_wake_events(d.wake_read_fd)
+    let events = read_wake_events(mut d)
     for event in events {
         if event.tag == WAKE_TAG_POWER {
             handle_power_message(mut d, event.msg_type, event.arg)
         } else if event.tag == WAKE_TAG_DISPLAY {
             handle_display_message(mut d, event.msg_type)
         }
+    }
+}
+
+pub fn config_persist_failure_response(id: str) -> magsleep.core.SocketResponse {
+    magsleep.core.SocketResponse {
+        id: id.clone(),
+        ok: false,
+        config: .None,
+        error: .Some("failed to persist config"),
     }
 }
 
@@ -244,6 +334,15 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     let request = match magsleep.core.SocketRequest.parse_line(line) {
         .Some(req) => req
         .None => {
+            let now = magsleep.core.now_monotonic_ms()
+            let (should_log, suppressed) = d.malformed_log.record(now, NOISY_LOG_INTERVAL_MS)
+            if should_log {
+                if suppressed > 0 {
+                    log_error("malformed request ($suppressed earlier malformed requests suppressed)")
+                } else {
+                    log_error("malformed request")
+                }
+            }
             let response = magsleep.core.SocketResponse {
                 id: "",
                 ok: false,
@@ -256,9 +355,25 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     }
     let authorized = magsleep.core.is_peer_allowed(peer_uid, current_console_uid())
     if !authorized {
-        match peer_uid {
-            .Some(uid) => log_error("rejected request from uid $uid")
-            .None => log_error("rejected request: could not determine peer uid")
+        let now = magsleep.core.now_monotonic_ms()
+        let (should_log, suppressed) = d.auth_log.record(now, NOISY_LOG_INTERVAL_MS)
+        if should_log {
+            match peer_uid {
+                .Some(uid) => {
+                    if suppressed > 0 {
+                        log_error("rejected request from uid $uid ($suppressed earlier rejections suppressed)")
+                    } else {
+                        log_error("rejected request from uid $uid")
+                    }
+                }
+                .None => {
+                    if suppressed > 0 {
+                        log_error("rejected request: could not determine peer uid ($suppressed earlier rejections suppressed)")
+                    } else {
+                        log_error("rejected request: could not determine peer uid")
+                    }
+                }
+            }
         }
         let response = magsleep.core.SocketResponse {
             id: request.id.clone(),
@@ -271,12 +386,16 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     }
     log_info("processing request: ${request.cmd}")
     let outcome = magsleep.core.handle_command(request, true, d.config)
+    let response = outcome.response
     match outcome.new_config {
         .Some(new_config) => {
-            d.config = new_config
-            if !save_config(d.config) {
-                log_error("failed to save config")
+            if !save_config(new_config) {
+                log_error("failed to persist config")
+                let failed = config_persist_failure_response(response.id).encode_line()
+                d.server.respond_and_close(fd, failed)
+                return
             }
+            d.config = new_config
             apply_mode(mut d)
             if !d.config.enabled {
                 log_info("disabled, LED under macOS control")
@@ -284,31 +403,18 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
         }
         .None => {}
     }
-    if !outcome.response.ok {
-        match outcome.response.error {
+    if !response.ok {
+        match response.error {
             .Some(message) => log_error("request failed: $message")
             .None => log_error("request failed")
         }
     }
-    let response = outcome.response.encode_line()
-    d.server.respond_and_close(fd, response)
+    let encoded = response.encode_line()
+    d.server.respond_and_close(fd, encoded)
 }
 
-priv fn fetch_sun_schedule() -> Option<magsleep.core.SunSchedule> needs { magsleep.core.PosixSys, std.sys.Process } {
-    let executable: Option<str> = .None
-    if magsleep.core.path_exists("/usr/libexec/corebrightnessdiag") {
-        executable = .Some("/usr/libexec/corebrightnessdiag")
-    } else if magsleep.core.path_exists("/usr/bin/corebrightnessdiag") {
-        executable = .Some("/usr/bin/corebrightnessdiag")
-    }
-    let path = match executable {
-        .Some(p) => p
-        .None => return .None
-    }
-    let args = Vec.new()
-    args.push("sunschedule")
-    let result = magsleep.core.run_bounded_process(path, args, 10.0)
-    if result.timed_out {
+pub fn sun_schedule_from_process(result: magsleep.core.BoundedProcessResult) -> Option<magsleep.core.SunSchedule> {
+    if result.timed_out || result.termination_status != 0 {
         return .None
     }
     let text = try {
@@ -317,6 +423,23 @@ priv fn fetch_sun_schedule() -> Option<magsleep.core.SunSchedule> needs { magsle
         std.Malformed { .. } => return .None
     }
     magsleep.core.SunSchedule.parsing(text)
+}
+
+priv fn fetch_sun_schedule_at(executable: str) -> Option<magsleep.core.SunSchedule> needs { magsleep.core.PosixSys, std.sys.Process } {
+    if !magsleep.core.path_exists(executable) {
+        return .None
+    }
+    let args = Vec.new()
+    args.push("sunschedule")
+    let result = magsleep.core.run_bounded_process(executable, args, 10.0)
+    sun_schedule_from_process(result)
+}
+
+pub fn fetch_sun_schedule() -> Option<magsleep.core.SunSchedule> needs { magsleep.core.PosixSys, std.sys.Process } {
+    match fetch_sun_schedule_at("/usr/libexec/corebrightnessdiag") {
+        .Some(schedule) => .Some(schedule),
+        .None => fetch_sun_schedule_at("/usr/bin/corebrightnessdiag"),
+    }
 }
 
 priv fn sun_worker(
@@ -333,7 +456,7 @@ priv fn sun_worker(
                 state.generation += 1
             })
         } else {
-            std.time.sleep(std.time.millis(50))
+            std.time.sleep(std.time.millis(1000))
         }
     }
     std.sync.Shared.release_mutex(move slot)
@@ -352,6 +475,7 @@ pub fn run_daemon() -> u8 needs {
     HelperSys,
 } {
     std.sys.Process.ignore_sigpipe()
+    let _ = rotate_helper_log_if_needed()
     log_info("starting")
     if std.perf.now_ns() == 0 {
         log_info(STATUS_MARKER_TEXT)
@@ -386,6 +510,8 @@ pub fn run_daemon() -> u8 needs {
     }
     let wake_read_fd = wake_pair.0
     let wake_write_fd = wake_pair.1
+    let _ = magsleep.core.set_cloexec(wake_read_fd)
+    let _ = magsleep.core.set_cloexec(wake_write_fd)
     let _ = magsleep.core.set_nonblocking(wake_read_fd)
     let _ = magsleep.core.set_nonblocking(wake_write_fd)
 
@@ -429,7 +555,11 @@ pub fn run_daemon() -> u8 needs {
         display_notifier: display_notifier,
         wake_read_fd: wake_read_fd,
         wake_write_fd: wake_write_fd,
+        wake_buf: WakeBuffer.new(),
         display_polling: display_polling,
+        auth_log: LogLimiter {},
+        malformed_log: LogLimiter {},
+        sun_refresh_requested: false,
     }
 
     let queue = create_dispatch_queue("com.magsleep.helper.power")
@@ -462,10 +592,17 @@ pub fn run_daemon() -> u8 needs {
                     mut_d.led_state.set_display_asleep(asleep)
                     log_info(if asleep { "display state at startup: asleep" } else { "display state at startup: awake" })
                 }
-                .None => {}
+                .None => log_info("display state at startup: unknown")
             }
         } else {
             log_info("no internal framebuffer brightness; using IODisplayWrangler fallback")
+            match current_main_display_asleep() {
+                .Some(asleep) => {
+                    mut_d.led_state.set_display_asleep(asleep)
+                    log_info(if asleep { "display state at startup: asleep" } else { "display state at startup: awake" })
+                }
+                .None => log_info("display state at startup: unknown")
+            }
             match register_legacy_display(wake_write_fd, queue) {
                 .Some(reg) => {
                     mut_d.display_port = reg.0
@@ -496,6 +633,7 @@ pub fn run_daemon() -> u8 needs {
             let next_reassert = magsleep.core.now_monotonic_ms() + 3000
             let next_sun = magsleep.core.now_monotonic_ms() + 30 * 60 * 1000
             let next_socket = magsleep.core.now_monotonic_ms() + 1000
+            let next_log_check = magsleep.core.now_monotonic_ms() + 60 * 1000
             loop {
                 let snapshot = std.sync.Shared.with_mutex(fetch_slot, |mut state| (state.generation, state.schedule))
                 if snapshot.0 != seen_generation {
@@ -529,7 +667,7 @@ pub fn run_daemon() -> u8 needs {
                 }
                 let total_fds = if watcher_fd >= 0 && signal_index < 64 { signal_index + 1 } else if wake_index < 64 { wake_index + 1 } else { count }
                 let rc = magsleep.core.poll_fds(mut batch, total_fds, 100)
-                mut_d.server.accept_pending(magsleep.core.now_monotonic_ms())
+                mut_d.server.accept_pending_for(magsleep.core.now_monotonic_ms(), current_console_uid())
                 if rc > 0 {
                     let ready_now = magsleep.core.now_monotonic_ms()
                     for i in 0..total_fds {
@@ -543,7 +681,7 @@ pub fn run_daemon() -> u8 needs {
                         } else if fd == watcher_fd {
                             // signal path checks try_recv above/after
                         } else if fd == mut_d.server.listen_fd {
-                            mut_d.server.accept_pending(ready_now)
+                            mut_d.server.accept_pending_for(ready_now, current_console_uid())
                         } else if (rev & (magsleep.core.POLLIN | magsleep.core.POLLHUP | magsleep.core.POLLERR)) != 0 {
                             match mut_d.server.on_readable(fd, ready_now) {
                                 .Some(incoming) => handle_socket_request(mut mut_d, incoming)
@@ -564,13 +702,18 @@ pub fn run_daemon() -> u8 needs {
                     mut_d.server.ensure_socket_file()
                     next_reassert = now2 + 3000
                 }
-                if now2 >= next_sun {
+                if now2 >= next_sun || mut_d.sun_refresh_requested {
+                    mut_d.sun_refresh_requested = false
                     std.sync.Shared.with(fetch_request, |flag| flag.store(true, std.sync.Ordering.Relaxed))
                     next_sun = now2 + 30 * 60 * 1000
                 }
                 if now2 >= next_socket {
                     mut_d.server.sweep_idle(now2)
                     next_socket = now2 + 1000
+                }
+                if now2 >= next_log_check {
+                    let _ = rotate_helper_log_if_needed()
+                    next_log_check = now2 + 60 * 1000
                 }
 
                 let signal_after = try {
@@ -584,16 +727,18 @@ pub fn run_daemon() -> u8 needs {
             }
             let _ = next_display
             std.sync.Shared.with(fetch_stop, |flag| flag.store(true, std.sync.Ordering.Relaxed))
-            let _ = worker.join()
             shutdown_daemon_state(mut mut_d)
+            log_info("shutting down, restoring LED to macOS control")
+            let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
+            let _ = worker.join()
         }
     } else {
         exit_code = 1
         shutdown_daemon_state(mut mut_d)
+        log_info("shutting down, restoring LED to macOS control")
+        let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
     }
 
-    log_info("shutting down, restoring LED to macOS control")
-    let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
     let _ = try { watcher.close()? } catch { std.sys.IoError { .. } => () }
     magsleep.core.close_raw(wake_read_fd)
     magsleep.core.close_raw(wake_write_fd)

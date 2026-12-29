@@ -12,6 +12,10 @@ pub fn SunSchedule.parsing(text: str) -> Option<SunSchedule> {
     .Some(SunSchedule { sunrise: sunrise, sunset: sunset })
 }
 
+pub fn SunSchedule.is_fresh(schedule: SunSchedule, now_epoch: i64) -> bool {
+    now_epoch >= schedule.sunrise - 24 * 3600 && now_epoch <= schedule.sunrise + 24 * 3600
+}
+
 priv fn starts_at_text(text: str, at: u64, needle: str) -> bool {
     if at + needle.len() > text.len() {
         return false

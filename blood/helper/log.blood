@@ -1,5 +1,57 @@
 namespace magsleep.helper
 
+
+pub const HELPER_LOG_PATH: str = "/Library/Logs/MagSleep/helper.log"
+pub const HELPER_LOG_BACKUP: str = "/Library/Logs/MagSleep/helper.log.1"
+pub const HELPER_LOG_MAX_BYTES: i64 = 8 * 1024 * 1024
+
+// Rotates the launchd-backed helper log once it reaches max_bytes, keeping a
+// single previous file. The new file is reopened onto stderr/stdout so the
+// daemon continues writing to the current log instead of the rotated inode.
+pub fn rotate_log_file(path: str, backup: str, max_bytes: i64) -> bool needs { magsleep.core.PosixSys } {
+    let stat = match magsleep.core.stat_path(path) {
+        .Some(value) => value
+        .None => return false
+    }
+    if stat.size < max_bytes {
+        return false
+    }
+    let _ = magsleep.core.unlink_raw(backup)
+    if !magsleep.core.rename_raw(path, backup) {
+        return false
+    }
+    match magsleep.core.open_file(
+        path,
+        magsleep.core.O_WRONLY | magsleep.core.O_CREAT | magsleep.core.O_APPEND | magsleep.core.O_CLOEXEC,
+        0o644,
+    ) {
+        .Some(fd) => {
+            let _ = magsleep.core.fchmod_raw(fd, 0o644)
+            magsleep.core.close_raw(fd)
+            true
+        }
+        .None => {
+            let _ = magsleep.core.rename_raw(backup, path)
+            false
+        }
+    }
+}
+
+pub fn rotate_helper_log_if_needed() -> bool needs { magsleep.core.PosixSys } {
+    if !rotate_log_file(HELPER_LOG_PATH, HELPER_LOG_BACKUP, HELPER_LOG_MAX_BYTES) {
+        return false
+    }
+    match magsleep.core.open_file(HELPER_LOG_PATH, magsleep.core.O_WRONLY | magsleep.core.O_APPEND, 0o644) {
+        .Some(fd) => {
+            let _ = magsleep.core.dup2_raw(fd, 1)
+            let _ = magsleep.core.dup2_raw(fd, 2)
+            magsleep.core.close_raw(fd)
+            true
+        }
+        .None => false
+    }
+}
+
 pub fn log_info(message: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("magsleep-helper: $message")
 }

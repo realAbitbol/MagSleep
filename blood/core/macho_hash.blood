@@ -159,11 +159,19 @@ pub fn hex_sha256_of_bytes(data: [u8]) -> Option<str> {
             return .None
         }
         if cmd == LC_SEGMENT_64 {
+            // segname plus vmsize/filesize fields live within 64 bytes.
+            if cmdsize < 64 {
+                return .None
+            }
             if segname_is_linkedit(slice, offset + 8) {
                 link_vm = .Some((offset + 32, offset + 40))
                 link_file = .Some((offset + 48, offset + 56))
             }
         } else if cmd == LC_CODE_SIGNATURE {
+            // linkedit_data_command is 16 bytes: cmd, cmdsize, dataoff, datasize.
+            if cmdsize < 16 {
+                return .None
+            }
             data_off = .Some((u32_le(slice, offset + 8) ?? return .None).to_u64())
             sig_size = .Some((offset + 12, offset + 16))
         }

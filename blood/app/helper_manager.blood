@@ -1,18 +1,53 @@
 namespace magsleep.app
 
 
-pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys } {
+pub fn send_command_with_config(command: str) -> (bool, str, Option<magsleep.core.DaemonConfig>) needs { magsleep.core.PosixSys } {
     try {
         let response = magsleep.core.send(command)?
         if response.ok {
-            (true, "")
+            (true, "", response.config)
         } else {
             let err = match response.error { .Some(e) => e, .None => "" }
-            (false, err)
+            (false, err, .None)
         }
     } catch {
-        e => (false, magsleep.core.ConnectionError.description(e))
+        e => (false, magsleep.core.ConnectionError.description(e), .None)
     }
+}
+
+pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys } {
+    let (ok, err, _config) = send_command_with_config(command)
+    (ok, err)
+}
+
+pub fn log_app_event(message: str) needs { std.sys.Env, std.sys.Fs, std.mem.Arena } {
+    let home = match std.sys.Env.var("HOME") {
+        .Some(value) => value
+        .None => return
+    }
+    let dir = "${home}/Library/Logs/MagSleep"
+    let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+    let path = "${dir}/app.log"
+    let existing = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let trimmed = if existing.len() > 64 * 1024 {
+        existing[existing.len() - 64 * 1024..].clone()
+    } else {
+        existing
+    }
+    let text = "${trimmed}\n${message}"
+    let _ = try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn is_cancellation(detail: str) -> bool {
+    detail.contains("User canceled")
+        || detail.contains("User cancelled")
+        || detail.contains("(-128)")
+        || detail.contains("-128")
 }
 
 pub fn helper_install_args(resources: str, user: str, revision: str) -> Vec<str> {
@@ -23,19 +58,19 @@ pub fn helper_install_args(resources: str, user: str, revision: str) -> Vec<str>
     args
 }
 
-pub fn run_install_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn run_install_script() -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, std.sys.Process } {
     let args = helper_install_args(bundle_resource_path(), current_user_name(), bundled_revision())
     run_privileged_script("install-helper.sh", args)
 }
 
-pub fn run_uninstall_script() -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn run_uninstall_script() -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, std.sys.Process } {
     let args = Vec.new()
     args.push(bundle_resource_path())
     args.push(current_user_name())
     run_privileged_script("uninstall-helper.sh", args)
 }
 
-pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Host } {
+pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Signals, std.sys.Clock } {
     let attempts: u64 = 15
     for _ in 0..attempts {
         if magsleep.core.probe_default() {
@@ -62,10 +97,4 @@ pub fn remove_preferences_domain() needs { FoundationRaw, std.mem.Arena } {
     let bid = bundle_identifier_str()
     let bundle = nsstring_or_empty(bid)
     FoundationRaw.defaults_remove_domain(defaults, bundle)
-}
-
-pub fn set_update_available(state: AppContext, available: bool) -> AppContext {
-    let s = state
-    s.updates_available = available
-    s
 }

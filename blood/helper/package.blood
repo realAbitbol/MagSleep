@@ -1,13 +1,44 @@
 Package {
     name: "magsleep.helper"
     entry: "magsleep.helper.main"
-    caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
-    test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
-    deps: [Dep { name: "magsleep.core", caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler], allow_ffi: true }]
+    caps: [.Process, .Env, .Stdio, .Clock, .Scheduler]
+    test_caps: []
+    deps: [Dep { name: "magsleep.core", caps: [.Process], allow_ffi: true }]
     ffi: Ffi {
-        symbols: ["*"]
+        symbols: [
+            "CFBooleanGetTypeID",
+            "CFBooleanGetValue",
+            "CFDictionaryGetTypeID",
+            "CFDictionaryGetValue",
+            "CFGetTypeID",
+            "CFNumberGetTypeID",
+            "CFNumberGetValue",
+            "CFRelease",
+            "CFStringCreateWithCString",
+            "CGDisplayIsAsleep",
+            "CGMainDisplayID",
+            "IOAllowPowerChange",
+            "IOIteratorNext",
+            "IONotificationPortCreate",
+            "IONotificationPortSetDispatchQueue",
+            "IOObjectRelease",
+            "IORegisterForSystemPower",
+            "IORegistryEntryCreateCFProperty",
+            "IOServiceAddInterestNotification",
+            "IOServiceClose",
+            "IOServiceGetMatchingService",
+            "IOServiceGetMatchingServices",
+            "IOServiceMatching",
+            "IOServiceNameMatching",
+            "IOServiceOpen",
+            "SCDynamicStoreCopyConsoleUser",
+            "dispatch_queue_create",
+            "magsleep_display_callback",
+            "magsleep_power_callback",
+            "printStatus",
+        ]
         macos: Link {
-            frameworks: ["IOKit", "CoreFoundation", "SystemConfiguration", "CoreServices"]
+            frameworks: ["IOKit", "CoreFoundation", "SystemConfiguration", "CoreServices", "CoreGraphics"]
             ld_flags: ["-Wl,-rpath,@executable_path/../Frameworks"]
         }
     }

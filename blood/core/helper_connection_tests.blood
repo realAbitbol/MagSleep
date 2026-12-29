@@ -36,6 +36,14 @@ priv fn hct_respond_oversized(_line: str, _uid: Option<u32>) -> str {
     std.text.repeat("x", MAX_MESSAGE_BYTES * 2 + 64)
 }
 
+priv fn hct_respond_late_newline(_line: str, _uid: Option<u32>) -> str {
+    let out = std.text.Builder.with_capacity(MAX_MESSAGE_BYTES * 2 + 64)
+    out.push_str("{\"id\":\"")
+    out.push_str(std.text.repeat("x", MAX_MESSAGE_BYTES * 2 + 32))
+    out.push_str("\",\"ok\":true}\n")
+    out.finish()
+}
+
 priv fn hct_run_server_local(
     path: str,
     move stop: std.sync.Shared<std.sync.Atomic<bool>>,
@@ -78,10 +86,7 @@ priv fn hct_run_server_local(
 priv fn hct_wait_socket(path: str, timeout_ms: u64) -> bool needs { PosixSys } {
     let start = std.perf.now_ns()
     while std.perf.now_ns() - start < timeout_ms * 1_000_000 {
-        if path_exists(path) {
-            // Bind happens just before listen(); give listen() a moment to run.
-            let settle = std.perf.now_ns()
-            while std.perf.now_ns() - settle < 10_000_000 {}
+        if probe(path, 50) {
             return true
         }
     }
@@ -201,5 +206,23 @@ test "helper connection connect failure, timeout and oversized response" {
             }
         }
         std.sync.Shared.release_atomic(move stop2)
+
+        let path3 = "/tmp/mgs-hc-${generate_request_id()}.sock"
+        let stop3 = std.sync.Shared.new_atomic(false)
+        scope {
+            let task = fork {
+                let stop_replica = std.sync.Shared.share(stop3)
+                hct_run_server_local(path3, move stop_replica, hct_respond_late_newline, 3000)
+            }
+            assert hct_wait_socket(path3, 1000)
+            let result = hct_send(CMD_ENABLE, path3, 1000, 2000)
+            std.sync.Shared.with(stop3, |flag| flag.store(true, std.sync.Ordering.Relaxed))
+            let _ = task.join()
+            match result {
+                .Err(.DecodeFailed) => {}
+                _ => assert false,
+            }
+        }
+        std.sync.Shared.release_atomic(move stop3)
     }
 }

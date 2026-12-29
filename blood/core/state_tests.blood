@@ -80,9 +80,13 @@ test "daemon LED write dedup and reassert" {
     return_state.mark_written(.System)
     assert return_state.write_decision(sleep_mode, false).is_none()
 
+    let fresh_disabled = DaemonLEDState.default()
+    assert fresh_disabled.write_decision(disabled, false).is_none()
+    assert fresh_disabled.reassert(disabled, false, .None).write.is_none()
+
     let disabled_state = DaemonLEDState.new(true, true, .Some(.Off))
     let outcome = disabled_state.reassert(disabled, true, .Some(true))
-    assert outcome.write.is_none()
+    assert outcome.write == .Some(.System)
     assert !outcome.cleared_stale_sleep
     assert disabled_state.is_sleeping
     assert disabled_state.write_decision(disabled, false) == .Some(.System)

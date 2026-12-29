@@ -32,6 +32,25 @@ test "sun schedule parses corebrightnessdiag output and ignores sibling keys" {
     }
 }
 
+test "utc timestamp parser handles offsets and rejects invalid dates" {
+    assert parse_utc_datetime_epoch("1970-01-01 00:00:00 +0000") == .Some(0)
+    assert parse_utc_datetime_epoch("1970-01-01 02:00:00 +0200") == .Some(0)
+    assert parse_utc_datetime_epoch("1970-01-01 00:00:00 -0500") == .Some(5 * 3600)
+    assert parse_utc_datetime_epoch("2024-02-29 12:00:00 +0000") != .None
+    assert parse_utc_datetime_epoch("2023-02-29 12:00:00 +0000") == .None
+    assert parse_utc_datetime_epoch("2026-13-01 00:00:00 +0000") == .None
+    assert parse_utc_datetime_epoch("2026-01-01 00:00:00 +2400") == .None
+    assert parse_utc_datetime_epoch("2026-01-01 00:00:00") == .None
+}
+
+test "sun schedule freshness rejects stale day data" {
+    let schedule = SunSchedule { sunrise: 100_000, sunset: 150_000 }
+    assert schedule.is_fresh(100_000)
+    assert schedule.is_fresh(100_000 + 24 * 3600)
+    assert !schedule.is_fresh(100_000 + 24 * 3600 + 1)
+    assert !schedule.is_fresh(100_000 - 24 * 3600 - 1)
+}
+
 test "day night schedule boundaries and fallback window" {
     provide { PosixSys } {
         let fixture = "sunrise = \"2026-08-07 04:00:00 +0000\";\nsunset = \"2026-08-07 20:00:00 +0000\";"

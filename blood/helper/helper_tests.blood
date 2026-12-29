@@ -1,0 +1,168 @@
+namespace magsleep.helper
+
+priv fn wake_bytes(tag: u32, msg: u32, arg: u64) -> [u8; 16] {
+    let rec: [u8; 16] = [0; 16]
+    rec[0] = (tag & 0xff).to_u8()
+    rec[1] = ((tag >> 8) & 0xff).to_u8()
+    rec[2] = ((tag >> 16) & 0xff).to_u8()
+    rec[3] = ((tag >> 24) & 0xff).to_u8()
+    rec[4] = (msg & 0xff).to_u8()
+    rec[5] = ((msg >> 8) & 0xff).to_u8()
+    rec[6] = ((msg >> 16) & 0xff).to_u8()
+    rec[7] = ((msg >> 24) & 0xff).to_u8()
+    for i in 0..8 {
+        rec[8 + i] = ((arg >> (i * 8)) & 0xff).to_u8()
+    }
+    rec
+}
+
+priv fn bp_result(status: i32, timed_out: bool, stdout_text: str) -> magsleep.core.BoundedProcessResult {
+    let stdout: Vec<u8> = Vec.new()
+    stdout.push_bytes(std.bytes.of_str(stdout_text).view_of())
+    magsleep.core.BoundedProcessResult {
+        termination_status: status,
+        stdout: stdout,
+        stderr: Vec.new(),
+        timed_out: timed_out,
+        truncated: false,
+    }
+}
+
+test "status json encodes nullable fields and escapes revision" {
+    let config = magsleep.core.DaemonConfig.new(.AlwaysOff, true, true)
+    let with_values = status_json(.Some("abc123"), config, .Some("r\"1"))
+    assert with_values.contains("\"contentHash\":\"abc123\"")
+    assert with_values.contains("\"enabled\":true")
+    assert with_values.contains("\"mode\":\"alwaysOff\"")
+    assert with_values.contains("\"nightScheduleEnabled\":true")
+    assert with_values.contains("\"revision\":\"r\\\"1\"")
+    let with_nulls = status_json(.None, config, .None)
+    assert with_nulls.contains("\"contentHash\":null")
+    assert with_nulls.contains("\"revision\":null")
+}
+
+test "log limiter emits first then at most once per interval" {
+    let limiter = LogLimiter {}
+    let first = limiter.record(0, 60_000)
+    assert first.0 && first.1 == 0
+    let second = limiter.record(1000, 60_000)
+    assert !second.0 && second.1 == 0
+    let third = limiter.record(59_999, 60_000)
+    assert !third.0 && third.1 == 0
+    let fourth = limiter.record(60_000, 60_000)
+    assert fourth.0 && fourth.1 == 2
+    let fifth = limiter.record(60_001, 60_000)
+    assert !fifth.0 && fifth.1 == 0
+    let sixth = limiter.record(10, 60_000)
+    assert sixth.0 && sixth.1 == 1
+}
+
+test "wake buffer reassembles partial and multiple records" {
+    let buf = WakeBuffer.new()
+    let rec1 = wake_bytes(WAKE_TAG_POWER, POWER_SYSTEM_WILL_SLEEP, 0x1122334455667788)
+    let rec2 = wake_bytes(WAKE_TAG_DISPLAY, DISPLAY_DEVICE_HAS_POWERED_ON, 0)
+
+    let chunk_a: [u8; 64] = [0; 64]
+    for i in 0..5 {
+        chunk_a[i] = rec1[i]
+    }
+    let ev_a = buf.push(chunk_a, 5)
+    assert ev_a.len() == 0
+    assert buf.len == 5
+
+    let chunk_b: [u8; 64] = [0; 64]
+    for i in 0..11 {
+        chunk_b[i] = rec1[5 + i]
+    }
+    let ev_b = buf.push(chunk_b, 11)
+    assert ev_b.len() == 1
+    assert ev_b[0].tag == WAKE_TAG_POWER
+    assert ev_b[0].msg_type == POWER_SYSTEM_WILL_SLEEP
+    assert ev_b[0].arg == 0x1122334455667788
+    assert buf.len == 0
+
+    let chunk_c: [u8; 64] = [0; 64]
+    for i in 0..16 {
+        chunk_c[i] = rec1[i]
+        chunk_c[16 + i] = rec2[i]
+    }
+    let ev_c = buf.push(chunk_c, 32)
+    assert ev_c.len() == 2
+    assert ev_c[0].tag == WAKE_TAG_POWER
+    assert ev_c[1].tag == WAKE_TAG_DISPLAY
+    assert ev_c[1].msg_type == DISPLAY_DEVICE_HAS_POWERED_ON
+    assert buf.len == 0
+
+    let chunk_d: [u8; 64] = [0; 64]
+    for i in 0..16 {
+        chunk_d[i] = rec1[i]
+    }
+    for i in 0..5 {
+        chunk_d[16 + i] = rec2[i]
+    }
+    let ev_d = buf.push(chunk_d, 21)
+    assert ev_d.len() == 1
+    assert buf.len == 5
+    let chunk_e: [u8; 64] = [0; 64]
+    for i in 0..11 {
+        chunk_e[i] = rec2[5 + i]
+    }
+    let ev_e = buf.push(chunk_e, 11)
+    assert ev_e.len() == 1
+    assert ev_e[0].tag == WAKE_TAG_DISPLAY
+    assert buf.len == 0
+}
+
+test "persist failure response keeps request id and has no config" {
+    let resp = config_persist_failure_response("req-123")
+    assert !resp.ok
+    assert resp.config.is_none()
+    assert resp.id == "req-123"
+    match resp.error {
+        .Some(message) => assert message == "failed to persist config"
+        .None => assert false,
+    }
+    let line = resp.encode_line()
+    assert line.contains("\"id\":\"req-123\"")
+    assert line.contains("\"ok\":false")
+    assert line.contains("\"error\":\"failed to persist config\"")
+}
+
+test "sun schedule output only accepted from successful corebrightnessdiag run" {
+    let valid = "sunrise = \"2026-08-07 04:35:54 +0000\";\nsunset = \"2026-08-07 18:55:56 +0000\";\n"
+    assert sun_schedule_from_process(bp_result(0, false, valid)).is_some()
+    assert sun_schedule_from_process(bp_result(1, false, valid)).is_none()
+    assert sun_schedule_from_process(bp_result(0, true, valid)).is_none()
+    assert sun_schedule_from_process(bp_result(0, false, "garbage")).is_none()
+}
+
+test "helper log rotation keeps one backup and recreates log" {
+    provide { magsleep.core.PosixSys, std.mem.Arena } {
+        let base = "/tmp/mgs-log-${magsleep.core.generate_request_id()}"
+        let path = "${base}.log"
+        let backup = "${base}.log.1"
+        let fd = magsleep.core.open_file(
+            path,
+            magsleep.core.O_WRONLY | magsleep.core.O_CREAT | magsleep.core.O_TRUNC | magsleep.core.O_CLOEXEC,
+            0o644,
+        ) ?? 0
+        assert fd > 0
+        let data: [u8; 32] = [1; 32]
+        let written = try { magsleep.core.PosixSys.write(fd, data)? } catch { std.os.Errno { .. } => -1 }
+        assert written == 32
+        magsleep.core.close_raw(fd)
+        assert !rotate_log_file(path, backup, 1024)
+        assert rotate_log_file(path, backup, 8)
+        match magsleep.core.stat_path(path) { .Some(s) => assert s.size == 0, .None => assert false }
+        match magsleep.core.stat_path(backup) { .Some(s) => assert s.size == 32, .None => assert false }
+        let _ = magsleep.core.unlink_raw(path)
+        let _ = magsleep.core.unlink_raw(backup)
+    }
+}
+
+test "coregraphics display asleep conversion is best effort" {
+    assert cg_display_asleep_state(0, 1).is_none()
+    assert cg_display_asleep_state(1, 1) == .Some(true)
+    assert cg_display_asleep_state(1, 0) == .Some(false)
+    assert cg_display_asleep_state(1, 2) == .Some(true)
+}

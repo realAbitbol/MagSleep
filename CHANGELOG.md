@@ -8,6 +8,23 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.4] - 2026-12-29
+
+### Fixed
+
+- **App memory safety and state**: removed autoreleased Objective-C string caches from `AppContext` (they dangled after the launch autorelease pool drained), switched mutable UI caches/error text to owned fixed buffers, released modal alerts/onboarding windows, fixed empty-`NSString` fallback, and made quiet refresh handle helper removal, unreadable config, Launch at Login changes, and millisecond config mtimes correctly.
+- **Helper update/install**: privileged install/uninstall now run under a clean environment, use a root-owned staging directory with staged signature/cdhash/plist-hash verification, re-sign at the final path, roll back on bootstrap failure, share a `/var/run` lock, and reject unload failures; helper installer args remain `<resources> <user> <revision>`.
+- **Background operations**: helper install/uninstall, connection confirmation, periodic refresh/probe/hash, menu LED/night commands, and AppleScript status/details now run on libdispatch workers; AppKit updates and `NSScriptCommand` resume happen on the main queue; cancellation is distinguished from failure and logged.
+- **Helper daemon**: config persistence failure returns an error without mutating state; sun-schedule fetch tries both candidate binaries, refreshes immediately on wake, rejects stale schedules, and polls at 1s instead of 50ms; wake pipe has CLOEXEC and reassembles partial records; legacy display fallback seeds state from CoreGraphics; disabled mode skips startup writes and retries failed restore; unauthorized/malformed logs are rate-limited, `RLIMIT_FSIZE` was removed, and the log rotates at 8 MiB; shutdown restores LED before waiting on fetch worker.
+- **Core hardening**: EINTR retries in poll/connect, unique `O_EXCL|O_NOFOLLOW` + `fsync` config writes, plist parser spacing/comments/PI/CDATA support, socket start error handling and accept-time authorization, socket path ownership/lstat checks, NUL socket-address rejection, late-newline response cap fix, Mach-O command-size bounds, bounded-process partial output on timeout and truncation metadata, SMC C-ABI field-offset assertions; capability manifests and FFI symbol whitelists narrowed per package.
+- **Release/security**: tag gate verifies tag ancestry and sensitive-path equality with master; Blood toolchain/installer pinned by commit and SHA-256 with exact version check; repair signing verifies GitHub build attestations; sign-appcast fails closed without key; release script keeps tags/branch checks; workflow failure annotations escape workflow-command metacharacters; CodeQL workflow uses least privilege and adds shellcheck.
+- **Tests/docs**: added app state/status/AppleScript-model/cancellation tests, helper status/wake/config/sun/display tests, log-rotation coverage, and a verify-key RFC 8032 vector; tests now total 74 (55 core, 11 app, 7 helper, 1 verify-key). Reconciled README, AGENTS, ARCHITECTURE, STRUCTURE, SECURITY and ADRs with the Blood implementation and actual logging paths.
+
+### Security notes
+
+- Remaining installer limitation: the root script and verification pins still originate in the user-writable app bundle; a full trust boundary requires Developer ID signing and `SMJobBless`/root-owned bootstrap. `/Applications` is admin-group writable, not root-only.
+- Repository rulesets now protect `master` and `v*` tags against deletion/force-push; secret-bearing jobs (`scan`, `sign`, `repair-sign`) use the `release` environment with required reviewer `realAbitbol`, while `preflight` runs without secrets.
+
 ## [1.4.3] - 2026-12-29
 
 ### Internal
@@ -59,24 +76,24 @@ it for the GitHub release body and the in-app Sparkle update notes.
 - **Release integrity failures now fail closed**: `build-app.sh` refuses to build if the signed helper's cdhash cannot be determined or is malformed (previously it silently omitted the pin), and `install-helper.sh` refuses a missing/empty/malformed `helper-cdhash.txt` instead of skipping the check
 - **Notarization submission works**: `notarytool` does not accept a bare `.app`, so `scripts/notarize.sh` now packages the app into a temporary ZIP (`ditto`) before submitting and keeps submission stderr visible
 - **VirusTotal output hardened**: scanner output strips control characters and validates the sha256, analysis id, status, verdict shape, and badge; malformed API payloads fail closed with a fixed status. `apply-vt-proof.py` strips control characters from arguments, validates the badge/permalink formats, and replaces an existing proof line instead of duplicating it
-- **Update failures are diagnosable**: Sparkle start/check/update-cycle/download failures are logged (subsystem `com.magsleep.app`, category `update`); `Check for Updates…` is disabled with a tooltip instead of silently doing nothing when Sparkle failed to start
+- **Update failures are diagnosable**: `Check for Updates…` is disabled with a tooltip instead of silently doing nothing when Sparkle failed to start; app operation and Sparkle load failures are written to `~/Library/Logs/MagSleep/app.log`
 
 ### Changed
 
-- **Helper update detection is hash-first and off-main**: content-hash comparison is primary with revision fallback (including legacy `"unknown"` behavior), centralized in the pure `HelperLifecycle` type; the comparison runs off the main thread, is cached in `HelperManager`, and async probes use monotonic tokens so stale results cannot overwrite newer state
-- **Display monitoring selection**: the daemon polls internal framebuffer brightness when a readable internal `IOMobileFramebuffer` panel exists; only if none exists at startup does it fall back to legacy IODisplayWrangler interest notifications. Polling continues while Disabled but produces zero SMC writes (write dedup); re-enabling uses the latest tracked display state
-- **AppleScript status is live**: `get led status` and `get led status details` now run a bounded live probe off-main at query time (`HelperManager.refreshLive`) instead of returning cached disk state, so the first query no longer reports not-running
-- **Status menu and dialogs split into focused types**: menu construction/mapping moved to `StatusMenuBuilder`, alerts to `StatusDialogs`, About content to `AboutAccessoryView`, and launch recovery to `LaunchRecovery`; mode actions are disabled during install/reconnect
+- **Helper update detection is hash-first**: content-hash comparison is primary with revision fallback (including legacy `"unknown"` behavior), centralized in the pure `HelperLifecycle` type
+- **Display monitoring selection**: the daemon polls internal framebuffer brightness when a readable internal `IOMobileFramebuffer` panel exists; only if none exists at startup does it fall back to legacy IODisplayWrangler interest notifications. Polling continues while Disabled without periodic SMC writes; a failed restore-to-system transition is retried, and re-enabling uses the latest tracked display state
+- **AppleScript status is live**: `get led status` and `get led status details` perform a live config/socket/hash read at query time instead of returning cached disk state, so the first query no longer reports not-running
+- **Status menu and dialogs are centralized**: menu construction lives in `ui.blood`, alert/helper copy in `objc_support.blood`/`ui_copy.blood`, and launch recovery in `actions.blood`; mode actions are disabled during install/reconnect
 - **Release pipeline least-privilege job graph**: serialized by a `concurrency` group, with gate verification that `CFBundleVersion` advances past the newest appcast `sparkle:version` and appcast signing/repair seeded from `origin/master`; default-deny permissions; separate `gate`, `build`, `scan`, `attest`, `sign`, `publish` (plus feed-repair) jobs; secrets are scoped to the single step/job that needs them (`VIRUSTOTAL_API_KEY` scan only, `SPARKLE_EDDSA_KEY` sign only); credential-free checkouts; publish and feed commits run only when this run created the release; appcast + VirusTotal proof are committed by CI. A stale feed for an existing release is repaired without rebuilding
 - **Deterministic build metadata**: `CFBundleVersion` derives from HEAD's commit timestamp (or `SOURCE_DATE_EPOCH` when no git history) as a 14-digit UTC-seconds value instead of wall-clock time, and `build-info.json` records version/buildNumber/builtBy/commit only (run URL/ref removed; commit is `<sha>-dirty` for a dirty tracked tree), making the `.app` payload reproducible from a commit; DMG/ZIP container timestamps remain outside that claim and Sigstore attestation binds the actual artifacts
 - **`make release` preconditions are explicit**: refuses detached HEAD, dirty tree (staged, unstaged, or untracked — the changelog entry must be committed), duplicate local/remote tag, or empty changelog section
-- **App logging**: install/update/onboarding/mode/launch-at-login failures and privileged script stderr are recorded via `os.log` (subsystem `com.magsleep.app`) without adding any debug UI
+- **App logging**: install/update/onboarding/mode/launch-at-login failures and privileged script stderr are appended to `~/Library/Logs/MagSleep/app.log` without adding any debug UI
 
 ### Internal
 
 - Daemon pure logic extracted and unit-tested: `DaemonLEDState` + `SystemPowerState` (write dedup, reassert, stale-sleep heal), `DisplayPowerState` (internal brightness, external shims, clamshell guard, malformed registry values)
 - `HelperConnection` moved from the app target to `MagSleepCore`; `HelperLifecycle` extracted for hash-first revision fallback; `MachOContentHash` fat parsing fixed and independently tested
-- Test suite now has **12 files / 169 tests**, including new `BoundedProcessTests`, `DaemonLEDStateTests`, `DisplayPowerStateTests`, `HelperConnectionTests`, `HelperLifecycleTests`, and expanded `MachOContentHashTests` (its lipo universal test now uses `MH_EXECUTE` fixtures), `SocketServerTests`, `SocketFramingTests`, and edge-case coverage
+- Blood test suite covers core, app, helper and verify-key modules (`blood test`; 74 tests in the current tree, with 41 core tests at the initial rewrite)
 - Docs synced to the working tree: README menu/automation/display/update/release instructions, AGENTS.md paths/config/update/display/diagnostics/test list, ARCHITECTURE.md layers/flows/abstractions, STRUCTURE.md file inventory, and new ADRs; README terminal uninstall now removes `/var/run/magsleep.sock`
 - VirusTotal scan of the DMG: [scan failed](https://www.virustotal.com/gui/file/c90509e4a55176f1c2f5d5b26dd74c245ec4d9b476498a6c4a2950f476c48a12/detection)
 

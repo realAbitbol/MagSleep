@@ -7,16 +7,8 @@ priv fn bp_args2(a: str, b: str) -> Vec<str> {
     v
 }
 
-priv fn bp_args3(a: str, b: str, c: str) -> Vec<str> {
-    let v = Vec.new()
-    v.push(a.clone())
-    v.push(b.clone())
-    v.push(c.clone())
-    v
-}
-
 test "bounded process captures stdout, stderr and exit codes" {
-    provide { std.sys.Host, PosixSys } {
+    provide { std.sys.SystemProcess, PosixSys } {
         let r1 = run_bounded_process("/bin/echo", bp_args2("hello", "magsleep"), 5.0)
         assert r1.termination_status == 0
         assert (std.bytes.to_str(r1.stdout.view_of()) ?? "") == "hello magsleep\n"
@@ -46,8 +38,27 @@ test "bounded process captures stdout, stderr and exit codes" {
     }
 }
 
+test "bounded process reports output truncation" {
+    provide { std.sys.SystemProcess } {
+        let r = run_bounded_process("/bin/bash", bp_args2("-c", "head -c 4200000 /dev/zero"), 5.0)
+        assert r.termination_status == 0
+        assert !r.timed_out
+        assert r.truncated
+        assert r.stdout.len() <= MAX_PROCESS_OUTPUT_BYTES
+    }
+}
+
+test "bounded process preserves partial output on timeout" {
+    provide { std.sys.SystemProcess } {
+        let r = run_bounded_process("/bin/bash", bp_args2("-c", "printf partial; printf errpart >&2; sleep 5"), 0.3)
+        assert r.timed_out
+        assert (std.bytes.to_str(r.stdout.view_of()) ?? "") == "partial"
+        assert (std.bytes.to_str(r.stderr.view_of()) ?? "") == "errpart"
+    }
+}
+
 test "bounded process timeout and grandchild pipe" {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemProcess } {
         let sleep_args = Vec.new()
         sleep_args.push("30")
         let r1 = run_bounded_process("/bin/sleep", sleep_args, 0.3)
@@ -57,5 +68,14 @@ test "bounded process timeout and grandchild pipe" {
         let r2 = run_bounded_process("/bin/bash", bp_args2("-c", "sleep 3 & echo done"), 1.0)
         assert !r2.timed_out
         assert (std.bytes.to_str(r2.stdout.view_of()) ?? "").contains("done")
+    }
+}
+
+test "bounded process closes stdin so readers see EOF" {
+    provide { std.sys.Host } {
+        let r = run_bounded_process("/bin/cat", Vec.new(), 1.0)
+        assert !r.timed_out
+        assert r.termination_status == 0
+        assert r.stdout.is_empty()
     }
 }

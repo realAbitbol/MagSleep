@@ -32,10 +32,18 @@ priv fn wake_write_record(fd: i32, tag: u32, msg_type: u32, arg: u64) needs { ma
     for i in 0..8 {
         rec[8 + i] = ((arg >> (i * 8)) & 0xff).to_u8()
     }
-    let _ = try {
+    let written = try {
         magsleep.core.PosixSys.write(fd, rec)?
     } catch {
         std.os.Errno { .. } => -1
+    }
+    if written != 16 {
+        let notice = std.bytes.of_str("magsleep-helper: error: failed to write wake event\n")
+        let _ = try {
+            magsleep.core.PosixSys.write(2, notice.view_of())?
+        } catch {
+            std.os.Errno { .. } => -1
+        }
     }
 }
 
@@ -94,6 +102,8 @@ pub extern service HelperSys {
     fn CFNumberGetValue(number: u64, number_type: i32, mut value: U64BoxH) -> u8 = "CFNumberGetValue";
     fn CFDictionaryGetValue(dict: u64, key: u64) -> u64 = "CFDictionaryGetValue";
     fn SCDynamicStoreCopyConsoleUser(store: u64, mut uid: magsleep.core.U32Box, mut gid: magsleep.core.U32Box) -> u64 = "SCDynamicStoreCopyConsoleUser";
+    fn CGMainDisplayID() -> u32 = "CGMainDisplayID";
+    fn CGDisplayIsAsleep(display: u32) -> i32 = "CGDisplayIsAsleep";
 }
 
 priv fn cf_kind(value: u64) -> u64 needs { HelperSys } {
@@ -295,4 +305,22 @@ pub fn current_console_uid() -> Option<u32> needs { HelperSys } {
 
 pub fn allow_power_change(root_port: u32, notification_id: u64) needs { HelperSys } {
     let _ = HelperSys.IOAllowPowerChange(root_port, notification_id.to_i64())
+}
+
+pub fn cg_display_asleep_state(display_id: u32, raw: i32) -> Option<bool> {
+    if display_id == 0 {
+        .None
+    } else {
+        .Some(raw != 0)
+    }
+}
+
+// Best-effort startup display-sleep seed for the IODisplayWrangler fallback,
+// where no internal IOMobileFramebuffer brightness is available.
+pub fn current_main_display_asleep() -> Option<bool> needs { HelperSys } {
+    let display = HelperSys.CGMainDisplayID()
+    if display == 0 {
+        return .None
+    }
+    cg_display_asleep_state(display, HelperSys.CGDisplayIsAsleep(display))
 }

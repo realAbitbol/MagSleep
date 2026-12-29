@@ -20,6 +20,8 @@ pub struct SocketServer {
     pub path: str
     pub idle_timeout_ms: u64
     pub listen_fd: i32
+    pub bound_dev: i32
+    pub bound_ino: u64
     pub clients: Vec<ServerClient>
     // Optional synchronous responder: tests pass one; the daemon passes None
     // and answers each IncomingRequest itself from the main loop.
@@ -35,6 +37,8 @@ pub fn SocketServer.new(
         path: path,
         idle_timeout_ms: idle_timeout_ms,
         listen_fd: -1,
+        bound_dev: 0,
+        bound_ino: 0,
         clients: Vec.new(),
         responder: responder,
     }
@@ -59,17 +63,47 @@ pub fn SocketServer.start(mut s: SocketServer) -> bool needs { PosixSys } {
             return false
         }
     }
-    let _ = unlink_raw(s.path)
+    match lstat_path(s.path) {
+        .Some(st) => {
+            let kind = st.mode & S_IFMT
+            if kind != S_IFSOCK && kind != S_IFLNK {
+                close_raw(fd)
+                return false
+            }
+            let _ = unlink_raw(s.path)
+        }
+        .None => {}
+    }
     if !bind_unix(fd, addr) {
         close_raw(fd)
         return false
     }
-    let _ = chmod_path(s.path, 0o666)
-    if !listen_unix(fd, 8) {
+    if !chmod_path(s.path, 0o666) {
         close_raw(fd)
+        let _ = unlink_raw(s.path)
         return false
     }
-    let _ = set_nonblocking(fd)
+    if !listen_unix(fd, 8) {
+        close_raw(fd)
+        let _ = unlink_raw(s.path)
+        return false
+    }
+    if !set_nonblocking(fd) {
+        close_raw(fd)
+        let _ = unlink_raw(s.path)
+        return false
+    }
+    match lstat_path(s.path) {
+        .Some(st) => {
+            s.bound_dev = st.dev
+            s.bound_ino = st.ino
+        }
+        .None => {
+            close_raw(fd)
+            let _ = unlink_raw(s.path)
+            return false
+        }
+    }
     s.listen_fd = fd
     true
 }
@@ -114,15 +148,23 @@ pub fn SocketServer.stop(mut s: SocketServer) needs { PosixSys } {
         close_raw(c.fd)
     }
     s.clients.clear()
-    let _ = unlink_raw(s.path)
+    let owned = match lstat_path(s.path) {
+        .Some(st) => s.bound_ino != 0 && st.ino == s.bound_ino && st.dev == s.bound_dev,
+        .None => false,
+    }
+    if owned {
+        let _ = unlink_raw(s.path)
+    }
+    s.bound_dev = 0
+    s.bound_ino = 0
 }
 
 pub fn SocketServer.ensure_socket_file(mut s: SocketServer) needs { PosixSys } {
     if s.listen_fd < 0 {
         return
     }
-    let needs_rebind = match stat_path(s.path) {
-        .Some(st) => (st.mode & S_IFMT) != S_IFSOCK
+    let needs_rebind = match lstat_path(s.path) {
+        .Some(st) => (st.mode & S_IFMT) != S_IFSOCK || st.ino != s.bound_ino || st.dev != s.bound_dev,
         .None => true,
     }
     if needs_rebind {
@@ -139,6 +181,31 @@ pub fn SocketServer.accept_pending(mut s: SocketServer, now_ms: u64) needs { Pos
         let cfd = accept_unix(s.listen_fd)
         if cfd < 0 {
             break
+        }
+        if s.clients.len() >= MAX_CLIENTS {
+            close_raw(cfd)
+            continue
+        }
+        s.clients.push(ServerClient {
+            fd: cfd,
+            buffer: std.bytes.Bytes.with_capacity(1024),
+            connected_at_ms: now_ms,
+        })
+    }
+}
+
+pub fn SocketServer.accept_pending_for(mut s: SocketServer, now_ms: u64, console_uid: Option<u32>) needs { PosixSys } {
+    if s.listen_fd < 0 {
+        return
+    }
+    loop {
+        let cfd = accept_unix(s.listen_fd)
+        if cfd < 0 {
+            break
+        }
+        if !is_peer_allowed(get_peer_uid(cfd), console_uid) {
+            close_raw(cfd)
+            continue
         }
         if s.clients.len() >= MAX_CLIENTS {
             close_raw(cfd)

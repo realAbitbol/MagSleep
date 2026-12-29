@@ -23,7 +23,6 @@
 # executed: passing --status to an old helper would start the daemon instead.
 set -uo pipefail
 
-APP_INFO_VERSION=""
 OK_COUNT=0
 WARN_COUNT=0
 FAIL_COUNT=0
@@ -141,7 +140,7 @@ helper_supports_status() {
             *printStatus*) return 0 ;;
         esac
     fi
-    # Last resort: the Swift symbol name is plain text in the binary.
+    # Last resort: the Blood `printStatus` marker is plain text in the binary.
     if command -v grep >/dev/null 2>&1; then
         if LC_ALL=C grep -a -q 'printStatus' "$bin" 2>/dev/null; then
             return 0
@@ -186,9 +185,7 @@ echo ""
 # ---------------------------------------------------------------------------
 # App bundle
 # ---------------------------------------------------------------------------
-APP_PRESENT=0
 if [ -d "$APP" ]; then
-    APP_PRESENT=1
     if [ ! -f "$INFO_PLIST" ]; then
         fail "app bundle dist/MagSleep.app exists but Contents/Info.plist is missing"
     elif ! command -v plutil >/dev/null 2>&1; then
@@ -197,7 +194,6 @@ if [ -d "$APP" ]; then
         APP_VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "$INFO_PLIST" 2>/dev/null || true)"
         APP_BUILD="$(plutil -extract CFBundleVersion raw -o - "$INFO_PLIST" 2>/dev/null || true)"
         if [ -n "$APP_VERSION" ] && [ -n "$APP_BUILD" ]; then
-            APP_INFO_VERSION="$APP_VERSION"
             ok "app bundle dist/MagSleep.app: version $APP_VERSION (build $APP_BUILD)"
         else
             fail "app bundle dist/MagSleep.app: Info.plist is missing CFBundleShortVersionString or CFBundleVersion"

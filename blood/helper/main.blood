@@ -7,7 +7,11 @@ pub fn status_marker() -> u32 {
 
 pub fn main() -> u8 {
     provide {
-        std.sys.Host,
+        std.sys.SystemStdio,
+        std.sys.SystemEnv,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.sys.Signals.Live,
         std.tasks.PoolTasks,
         magsleep.core.PosixSys,
         magsleep.core.SmcSys,

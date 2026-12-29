@@ -95,9 +95,40 @@ test "config plist decode rejects corrupt, missing keys, unknown mode and bad ty
     assert decode_config(bad_night).is_none()
 }
 
+test "config plist decode accepts spaced booleans comments PIs and CDATA" {
+    let spaced = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>mode</key><string>alwaysOff</string><key>enabled</key><true /><key>nightScheduleEnabled</key><false /></dict></plist>"
+    let decoded = decode_config(spaced) ?? DaemonConfig.default()
+    assert decoded.mode == .AlwaysOff
+    assert decoded.enabled
+    assert !decoded.night_schedule_enabled
+
+    let commented = "<?xml version=\"1.0\"?>\n<!-- a <dict> in a comment > with <dict> -->\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n<!-- > comment between entries -->\n<key>future</key>\n<dict><!-- > <dict> --><key>x</key><string>a > b</string></dict>\n<key>mode</key><string>sleep</string>\n<key>enabled</key><true />\n<key>nightScheduleEnabled</key><true />\n</dict>\n</plist>"
+    let decoded_comment = decode_config(commented) ?? DaemonConfig.default()
+    assert decoded_comment.mode == .Sleep
+    assert decoded_comment.enabled
+    assert decoded_comment.night_schedule_enabled
+
+    let special = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>future</key><dict><?pi > with > markers?><key>raw</key><![CDATA[<dict> > <string>not xml</string>]]></dict><key>extra</key><![CDATA[ignored > value]]><key>mode</key><string>alwaysOff</string><key>enabled</key><true/><key>nightScheduleEnabled</key><false/></dict></plist>"
+    let decoded_special = decode_config(special) ?? DaemonConfig.default()
+    assert decoded_special.mode == .AlwaysOff
+    assert decoded_special.enabled
+    assert !decoded_special.night_schedule_enabled
+
+    let bad_spacing = "<?xml version=\"1.0\"?><plist><dict><key>mode</key><string>sleep</string><key>enabled</key><true / ></dict></plist>"
+    assert decode_config(bad_spacing).is_none()
+    let bad_name = "<?xml version=\"1.0\"?><plist><dict><key>mode</key><string>sleep</string><key>enabled</key><truex/></dict></plist>"
+    assert decode_config(bad_name).is_none()
+    let unclosed_comment = "<?xml version=\"1.0\"?><plist><dict><key>mode</key><string>sleep</string><key>enabled</key><true/><!-- unclosed"
+    assert decode_config(unclosed_comment).is_none()
+    let unclosed_unknown = "<?xml version=\"1.0\"?><plist><dict><key>future</key><dict><!-- unclosed > </dict><key>mode</key><string>sleep</string><key>enabled</key><true/></dict></plist>"
+    assert decode_config(unclosed_unknown).is_none()
+}
+
 test "config plist round trip" {
     let config = DaemonConfig.new(.AlwaysOff, false, true)
     let encoded = encode_config(config)
+    assert encoded.contains("<key>mode</key>\n\t<string>alwaysOff</string>")
+    assert encoded.contains("<key>enabled</key>\n\t<false/>")
     let decoded = decode_config(encoded) ?? DaemonConfig.default()
     assert decoded.mode == .AlwaysOff
     assert !decoded.enabled
@@ -118,6 +149,37 @@ test "config file store load and fallback" {
         assert !loaded.enabled
         assert loaded.night_schedule_enabled
         assert unlink_raw(path)
+    }
+}
+
+test "config store save is atomic and does not follow symlink targets" {
+    provide { PosixSys, std.sys.SystemFs } {
+        let dir = "/tmp/mgs-cfgdir-${generate_request_id()}"
+        assert mkdir_path(dir, 0o755)
+        defer {
+            let _ = try { std.sys.Fs.remove_tree(dir)? } catch { std.sys.IoError { .. } => () }
+        }
+        let path = "${dir}/config.plist"
+        let victim = "${dir}/victim.txt"
+        assert write_file_text(victim, "KEEP")
+        assert symlink_raw(victim, path)
+        let legacy_tmp = "${path}.tmp"
+        let legacy_victim = "${dir}/legacy-victim.txt"
+        assert write_file_text(legacy_victim, "LEGACY")
+        assert symlink_raw(legacy_victim, legacy_tmp)
+
+        assert ConfigStore.save(path, DaemonConfig.new(.AlwaysOff, false, true))
+        assert (read_file_text(victim) ?? "") == "KEEP"
+        assert (read_file_text(legacy_victim) ?? "") == "LEGACY"
+        let loaded = ConfigStore.load(path)
+        assert loaded.mode == .AlwaysOff
+        assert !loaded.enabled
+        assert loaded.night_schedule_enabled
+        let st = stat_path(path) ?? Stat.zero()
+        assert (st.mode & 0o777) == 0o644
+        let entries = std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>()
+        assert entries.len() == 4
+        assert unlink_raw(legacy_tmp)
     }
 }
 
@@ -166,6 +228,19 @@ test "SMC layout and pure conversions" {
     assert SMCError.description(SMCError.SmcResult(1)) == "SMC returned error 1"
     assert SMCError.description(SMCError.UnexpectedLayout(16)) == "SMCParamStruct has unexpected size 16, refusing to talk to the SMC"
     assert SMCError.description(SMCError.InvalidKey("ACL")) == "SMC key 'ACL' is not exactly 4 characters"
+}
+
+test "socket protocol omits absent fields and escapes strings" {
+    let response = SocketResponse {
+        id: "a\"b\\c\n",
+        ok: false,
+        config: .None,
+        error: .None,
+    }
+    let line = response.encode_line()
+    assert line == "{\"id\":\"a\\\"b\\\\c\\n\",\"ok\":false}\n"
+    assert !line.contains("config")
+    assert !line.contains("error")
 }
 
 test "socket protocol request and response round trips" {
@@ -264,4 +339,44 @@ test "constants and LED status strings" {
     assert describe_led_status(true, true, false, .Sleep) == "disabled (macOS control)"
     assert describe_led_status(true, true, true, .Sleep) == "sleep mode"
     assert describe_led_status(true, true, true, .AlwaysOff) == "always off"
+}
+
+priv extern service SmcLayoutProbe {
+    fn memcpy(mut dst: SMCParamStruct, @ptr src: [u8], n: u64) = "memcpy";
+}
+
+test "smc param struct field offsets match C ABI" {
+    provide { SmcLayoutProbe } {
+        let pattern: [u8; 80] = [0; 80]
+        for i in 0..80 {
+            pattern[i] = i.to_u8()
+        }
+        let param = SMCParamStruct.zero()
+        SmcLayoutProbe.memcpy(mut param, pattern, 80)
+        assert param.key == 0x03020100
+        assert param.vers.major == 4
+        assert param.vers.minor == 5
+        assert param.vers.build == 6
+        assert param.vers.reserved == 7
+        assert param.vers.release == 0x0908
+        assert param.pad_after_vers == 0x0B0A
+        assert param.p_limit.version == 0x0D0C
+        assert param.p_limit.length == 0x0F0E
+        assert param.p_limit.cpu_p_limit == 0x13121110
+        assert param.p_limit.gpu_p_limit == 0x17161514
+        assert param.p_limit.mem_p_limit == 0x1B1A1918
+        assert param.key_info_size == 0x1F1E1D1C
+        assert param.key_info_type == 0x23222120
+        assert param.key_info_attributes == 0x24
+        assert param.pad_after_attr == 0x25
+        assert param.padding == 0x2726
+        assert param.result == 0x28
+        assert param.status == 0x29
+        assert param.data8 == 0x2A
+        assert param.pad_after_data8 == 0x2B
+        assert param.data32 == 0x2F2E2D2C
+        assert param.bytes[0] == 0x30
+        assert param.bytes[31] == 0x4F
+        assert std.mem.size_of<SMCParamStruct>() == 80
+    }
 }

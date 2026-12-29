@@ -26,13 +26,7 @@ priv fn status_json_string(mut out: std.text.Builder, s: str) {
     out.push_byte('"')
 }
 
-pub fn print_status() -> bool needs { magsleep.core.PosixSys } {
-    let config = magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
-    let revision: Option<str> = helper_revision()
-    let content_hash: Option<str> = match magsleep.core.executable_path() {
-        .Some(path) => magsleep.core.hex_sha256_of_file(path)
-        .None => .None
-    }
+pub fn status_json(content_hash: Option<str>, config: magsleep.core.DaemonConfig, revision: Option<str>) -> str {
     let out = std.text.Builder.with_capacity(256)
     out.push_str("{\"contentHash\":")
     match content_hash {
@@ -51,5 +45,16 @@ pub fn print_status() -> bool needs { magsleep.core.PosixSys } {
         .None => out.push_str("null"),
     }
     out.push_str("}\n")
-    magsleep.core.write_all_str(1, out.finish(), 1000)
+    out.finish()
+}
+
+pub fn print_status() -> bool needs { magsleep.core.PosixSys } {
+    let config = magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
+    let revision: Option<str> = helper_revision()
+    let content_hash: Option<str> = match magsleep.core.executable_path() {
+        .Some(path) => magsleep.core.hex_sha256_of_file(path)
+        .None => .None
+    }
+    let json = status_json(content_hash, config, revision)
+    magsleep.core.write_all_str(1, json, 1000)
 }

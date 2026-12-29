@@ -92,7 +92,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.3.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.4.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -215,10 +215,10 @@ Building requires **Blood 0.0.25** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.3    # build dist/MagSleep.app
+make app VERSION=1.4.4    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.3    # dist/MagSleep-1.4.3.dmg
+make dmg VERSION=1.4.4    # dist/MagSleep-1.4.4.dmg
 ```
 
 ## Build targets
@@ -229,7 +229,7 @@ make dmg VERSION=1.4.3    # dist/MagSleep-1.4.3.dmg
 | `make dmg VERSION=x.y.z` | `dist/MagSleep-<version>.dmg` |
 | `make install` | Copy `dist/MagSleep.app` to `/Applications` (replacing any existing app; requires write access to `/Applications`). If the app already exists it is copied as-is and `VERSION` is ignored; if it is missing, the prerequisite build runs with the given/default `VERSION`. Copies the app only — it does not install or update the helper |
 | `make run` | Open `dist/MagSleep.app`, building it only if it does not exist yet |
-| `make test` | Run `blood test` (Blood core + app test suites) |
+| `make test` | Run `blood test` (Blood core + app + helper test suites) |
 | `make lint` | Run `blood check` + `blood lint` (also runs in the git pre-commit hook) |
 | `make doctor` | Read-only support diagnostic (no sudo, no admin prompt): app/helper status and hashes, launchd job, socket, config, xattrs, codesign; prints OK/WARN/FAIL per check and exits 1 only on FAIL |
 | `make install-hooks` | Install the git pre-commit hook (`blood check`, `blood lint`, `blood test`, arm64 builds) |
@@ -237,7 +237,7 @@ make dmg VERSION=1.4.3    # dist/MagSleep-1.4.3.dmg
 | `make release VERSION=x.y.z` | **CI-only release driver**: validate changelog, bump version refs, commit, tag `vx.y.z`, push — CI builds + publishes (no local build) |
 | `make clean` | Remove `.build` and `dist` |
 
-The app version is written to the app's `Info.plist`; `CFBundleVersion` is a deterministic 14-digit UTC timestamp (seconds resolution) derived from HEAD's commit timestamp (or `SOURCE_DATE_EPOCH`), and `build-info.json` records the commit as `<sha>-dirty` when the tracked tree has uncommitted changes. The **helper revision** (last commit touching helper-affecting code: `blood/helper`, `blood/core`, `packaging/com.magsleep.helper.plist`, or `scripts/install-helper.sh`) is embedded as `helper-revision.txt`; the install script records it in the helper version file. On launch the app compares **content hashes** of the installed and bundled helper binaries first (a signing-independent Mach-O hash, so identical code hashes equally even across codesign versions) and falls back to comparing the recorded revision only when either binary cannot be read. A mismatch shows the launch prompt and the **Update Helper…** menu item — so an unchanged helper is not reinstalled on a plain app update.
+The app version is written to the app's `Info.plist`; `CFBundleVersion` is a deterministic 14-digit UTC timestamp (seconds resolution) derived from HEAD's commit timestamp (or `SOURCE_DATE_EPOCH`), and `build-info.json` records the commit as `<sha>-dirty` when the tracked tree has uncommitted changes. The **helper revision** (last commit touching helper-affecting code: `blood/helper`, `blood/core`, `packaging/com.magsleep.helper.plist`, `scripts/install-helper.sh`, or `scripts/uninstall-helper.sh`) is embedded as `helper-revision.txt`; `build-app.sh` also embeds `helper-cdhash.txt` and `helper-plist-sha256.txt`, and `install-helper.sh` verifies staged copies, re-signs at the final path, and rolls back on bootstrap failure. On launch the app compares **content hashes** of the installed and bundled helper binaries first (a signing-independent Mach-O hash, so identical code hashes equally even across codesign versions) and falls back to comparing the recorded revision only when either binary cannot be read. A mismatch shows the launch prompt and the **Update Helper…** menu item — so an unchanged helper is not reinstalled on a plain app update.
 
 ## Release process
 
@@ -247,7 +247,7 @@ The app version is written to the app's `Info.plist`; `CFBundleVersion` is a det
 2. `make release VERSION=x.y.z` — checks the tree is clean and the tag does not already exist locally or on `origin`, validates the changelog section, bumps the README/Makefile version references, commits `Release vx.y.z`, creates the tag, and pushes branch + tag. That's all that happens locally.
 3. The `.github/workflows/release.yml` workflow (triggered by the tag push, serialized by a repository-wide `concurrency` group) runs tests, builds the app twice from clean state and compares the payload for reproducibility, checks that the built `CFBundleVersion` is strictly greater than the newest `sparkle:version` in the appcast, builds the DMG + Sparkle ZIP and an SPDX SBOM, VirusTotal-scans the DMG, signs `appcast/appcast.xml` with the Sparkle EdDSA key (seeding the feed from `origin/master`'s appcast so prior entries are kept), **attests the DMG + ZIP + SBOM** (Sigstore provenance — verify with `gh attestation verify MagSleep-x.y.z.dmg --owner realAbitbol`), publishes the GitHub Release, and commits the signed appcast plus the VirusTotal proof. If a release exists but the feed commit failed, a separate repair path re-signs and commits the feed without rebuilding.
 
-The workflow needs two **repo secrets** (`gh secret set`): `VIRUSTOTAL_API_KEY` (VirusTotal scan) and `SPARKLE_EDDSA_KEY` (the 44-char base64 Sparkle EdDSA private key, from the login keychain under service `https://sparkle-project.org`).
+The workflow needs two **repo secrets** (`gh secret set`): `VIRUSTOTAL_API_KEY` (VirusTotal scan) and `SPARKLE_EDDSA_KEY` (the 44-char base64 Sparkle EdDSA private key, from the login keychain under service `https://sparkle-project.org`). Repository rulesets protect `v*` tags and `master` against deletion/force-push, and secret-bearing release jobs (`scan`, `sign`, `repair-sign`) use the `release` environment with required reviewer approval; `preflight` runs without secrets; `gate` verifies the tag is reachable from `master` and that sensitive release paths match `master` before any secret-bearing job can run. Toolchain installs are pinned by commit and SHA-256, and feed repair requires a verified GitHub build attestation.
 
 ## Notarization & distribution
 
@@ -262,7 +262,7 @@ Mac goes to sleep  →  helper writes ACLC = 1  →  MagSafe LED off
 Mac wakes up       →  helper writes ACLC = 0  →  macOS controls the LED again
 ```
 
-MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`) and power-source changes (`IOPS`) so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check plus a 3-second re-assert watchdog. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once.
+MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`), re-asserts the active LED mode every 3 seconds so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once. While Disabled, the daemon avoids periodic SMC writes and retries a failed restore-to-system transition.
 
 **Display-off detection (Sleep Mode):** the LED turns off when the Mac sleeps **or** when the displays sleep. On Apple Silicon the daemon polls the built-in panel's brightness (`IOMobileFramebuffer`, `IOMFBBrightnessLevel`) once per second: zero means displays asleep, nonzero means awake. External display brightness is ignored because external framebuffer shims keep a nonzero `IOMFBBrightnessLevel` registry value during display sleep, so they cannot signal sleep. With the lid closed on an external display (clamshell), the internal panel is off by definition, so the daemon treats the reading as unknown and does not auto-detect external-only display sleep; full system sleep still turns the LED off normally.
 
@@ -275,6 +275,11 @@ MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. Th
 
 MagSafe LED control is undocumented. A macOS or firmware update may change or break it.
 
+## Logs
+
+- App operation failures/cancellations and Sparkle load failures: `~/Library/Logs/MagSleep/app.log` (64 KiB tail cap)
+- Helper daemon output: `/Library/Logs/MagSleep/helper.log`
+
 ## Tests
 
-`make test` runs `blood test` over the workspace (46 tests: 41 in `blood/core`, 5 in `blood/app`): request → config transitions, config decode/fallback, LED target logic, the pure daemon LED state machine and watchdog self-heal, display-power state parsing and clamshell rules, SMC struct layout, constants/paths, socket protocol round-trips, socket framing and peer authorization, the `HelperConnection` client, live socket-server integration (idle sweep, restart, client cap), bounded subprocess execution, Unix socket helpers, Mach-O content hashing (thin + fat 32/64-bit, big-endian headers, real `lipo` fixture), helper version comparison and content-hash-first lifecycle precedence, and sun-schedule/night-window logic. The 5 app tests cover menu item image visibility on macOS 27, status menu wiring, helper install argument ordering, percent-encoding, and installer error detail. App/helper are checked with `blood check blood/app`, `blood check blood/helper`, and `blood build ... --target macos-arm64`.
+`make test` runs `blood test` over the workspace (74 tests: 55 in `blood/core`, 11 in `blood/app`, 7 in `blood/helper`, 1 in `blood/tools/verify-key`): request → config transitions, config decoding/fallback and safe atomic writes, LED target logic, the pure daemon LED state machine and watchdog self-heal, display-power state parsing and clamshell rules, SMC layout/offset assertions/constants, socket protocol round-trips and escaping, socket framing/peer authorization/path ownership, the `HelperConnection` client, live socket-server integration (responder-none daemon path, idle sweep, restart, client cap), bounded subprocess execution/truncation/partial-timeout output, Unix socket helpers, Mach-O content hashing (thin + fat 32/64-bit, big-endian headers, real `lipo` fixture), helper version comparison and content-hash-first lifecycle precedence, sun-schedule/night-window freshness/timestamp logic, helper status/wake-buffer/config-persistence/sun-fetch/CoreGraphics tests, app state/status/menu/cancellation/AppleScript-record tests, and the RFC 8032 verify-key vector. App/helper are checked with `blood check blood/app`, `blood check blood/helper`, and `blood build ... --target macos-arm64`.

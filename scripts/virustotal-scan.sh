@@ -70,7 +70,8 @@ print(lookup(json.loads(sys.argv[1]), sys.argv[2]))
 ' "$1" "$2" 2>/dev/null || true
 }
 
-UPLOAD_JSON="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 -X POST \
+UPLOAD_JSON="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 \
+    --retry 3 --retry-delay 2 -X POST \
     -H @- \
     -F "file=@$FILE" \
     "$API/files" 2>/dev/null || true)"
@@ -101,6 +102,7 @@ EMPTY_IN_A_ROW=0
 for _ in $(seq 1 "$POLLS"); do
     sleep 25
     RESULT="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 \
+        --retry 3 --retry-delay 2 \
         -H @- \
         "$API/analyses/$ANALYSIS_ID_URL" 2>/dev/null || true)"
     STATUS="$(json_field "$RESULT" "data.attributes.status")"

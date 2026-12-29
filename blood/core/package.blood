@@ -1,9 +1,51 @@
 Package {
     name: "magsleep.core"
-    caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
-    test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
+    caps: [.Process]
+    test_caps: [.Fs, .Process, .Scheduler]
     ffi: Ffi {
-        symbols: ["*"]
+        symbols: [
+            "IOConnectCallStructMethod",
+            "IOObjectRelease",
+            "IOServiceClose",
+            "IOServiceGetMatchingService",
+            "IOServiceMatching",
+            "IOServiceOpen",
+            "_NSGetExecutablePath",
+            "accept",
+            "access",
+            "arc4random_buf",
+            "bind",
+            "chmod",
+            "clock_gettime",
+            "close",
+            "connect",
+            "dup2",
+            "fchmod",
+            "fcntl",
+            "free",
+            "fsync",
+            "getpeereid",
+            "getuid",
+            "listen",
+            "localtime_r",
+            "lstat",
+            "malloc",
+            "memcpy",
+            "mkdir",
+            "mktime",
+            "open",
+            "pipe",
+            "poll",
+            "read",
+            "rename",
+            "setsockopt",
+            "socket",
+            "stat",
+            "symlink",
+            "task_self_trap",
+            "unlink",
+            "write",
+        ]
         macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
     }
 }

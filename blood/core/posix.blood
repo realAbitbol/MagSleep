@@ -14,8 +14,11 @@ pub const F_SETFL: i32 = 4
 pub const O_RDONLY: i32 = 0
 pub const O_WRONLY: i32 = 1
 pub const O_NONBLOCK: i32 = 4
+pub const O_APPEND: i32 = 0x0008
 pub const O_CREAT: i32 = 0x200
 pub const O_TRUNC: i32 = 0x400
+pub const O_EXCL: i32 = 0x800
+pub const O_NOFOLLOW: i32 = 0x0100
 pub const O_CLOEXEC: i32 = 0x0100_0000
 pub const POLLIN: i16 = 1
 pub const POLLOUT: i16 = 4
@@ -25,6 +28,7 @@ pub const POLLNVAL: i16 = 32
 pub const S_IFMT: u16 = 0xF000
 pub const S_IFSOCK: u16 = 0xC000
 pub const S_IFDIR: u16 = 0x4000
+pub const S_IFLNK: u16 = 0xA000
 pub const CLOCK_REALTIME: i32 = 0
 pub const CLOCK_MONOTONIC: i32 = 6
 pub const SO_NOSIGPIPE: i32 = 0x1022
@@ -165,9 +169,12 @@ pub fn PathC.from_str(path: str) -> Option<PathC> {
     fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read";
     fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write";
     fn close(fd: i32) -> i32 = "close";
+    fn dup2(oldfd: i32, newfd: i32) -> i32 = "dup2";
     fn unlink(path: PathC) -> i32 fails { std.os.Errno } = "unlink";
     fn chmod(path: PathC, mode: u32) -> i32 fails { std.os.Errno } = "chmod";
     fn fchmod(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "fchmod";
+    fn fsync(fd: i32) -> i32 fails { std.os.Errno } = "fsync";
+    fn symlink(target: PathC, link: PathC) -> i32 fails { std.os.Errno } = "symlink";
     fn access(path: PathC, mode: i32) -> i32 fails { std.os.Errno } = "access";
     fn rename(old_path: PathC, new_path: PathC) -> i32 fails { std.os.Errno } = "rename";
     fn mkdir(path: PathC, mode: u32) -> i32 fails { std.os.Errno } = "mkdir";
@@ -181,6 +188,7 @@ pub fn PathC.from_str(path: str) -> Option<PathC> {
     fn getpeereid(fd: i32, mut uid: U32Box, mut gid: U32Box) -> i32 fails { std.os.Errno } = "getpeereid";
     fn setsockopt(fd: i32, level: i32, name: i32, value: I32Box, len: u32) -> i32 fails { std.os.Errno } = "setsockopt";
     fn stat(path: PathC, mut st: Stat) -> i32 fails { std.os.Errno } = "stat";
+    fn lstat(path: PathC, mut st: Stat) -> i32 fails { std.os.Errno } = "lstat";
     fn clock_gettime(clock_id: i32, mut ts: Timespec) -> i32 fails { std.os.Errno } = "clock_gettime";
     fn localtime_r(timer: TimeBox, mut out: Tm) -> u64 = "localtime_r";
     fn mktime(mut tm: Tm) -> i64 = "mktime";
@@ -206,6 +214,10 @@ pub fn close_raw(fd: i32) needs { PosixSys } {
     if fd >= 0 {
         let _ = PosixSys.close(fd)
     }
+}
+
+pub fn dup2_raw(oldfd: i32, newfd: i32) -> bool needs { PosixSys } {
+    PosixSys.dup2(oldfd, newfd) == newfd
 }
 
 pub fn close_fd(fd: i32) needs { PosixSys } {
@@ -250,6 +262,7 @@ pub fn set_nosigpipe(fd: i32) -> bool needs { PosixSys } {
 @derive(Copy, Eq, Show)
 pub enum UnixSocketError {
     PathTooLong
+    InvalidPath
     WriteFailed
 }
 
@@ -257,6 +270,11 @@ pub fn make_sock_addr(path: str) -> Result<SockAddrUn, UnixSocketError> {
     let bytes = std.bytes.of_str(path)
     if bytes.len() > 103 {
         return .Err(.PathTooLong)
+    }
+    for i in 0..bytes.len() {
+        if bytes[i] == 0 {
+            return .Err(.InvalidPath)
+        }
     }
     let addr = SockAddrUn {
         sun_len: 106,
@@ -306,7 +324,7 @@ pub fn connect_unix(fd: i32, addr: SockAddrUn) -> i32 needs { PosixSys } {
         PosixSys.connect(fd, addr, 106)?
     } catch {
         e => {
-            if errno_is(e, "EINPROGRESS") {
+            if errno_is(e, "EINPROGRESS") || errno_is(e, "EINTR") {
                 1
             } else {
                 -1
@@ -396,6 +414,26 @@ pub fn fchmod_raw(fd: i32, mode: u32) -> bool needs { PosixSys } {
     }
 }
 
+pub fn fsync_raw(fd: i32) -> bool needs { PosixSys } {
+    try {
+        PosixSys.fsync(fd)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
+pub fn symlink_raw(target: str, link: str) -> bool needs { PosixSys } {
+    let c_target = PathC.from_str(target) ?? return false
+    let c_link = PathC.from_str(link) ?? return false
+    try {
+        PosixSys.symlink(c_target, c_link)?
+        true
+    } catch {
+        std.os.Errno { .. } => false
+    }
+}
+
 pub fn rename_raw(from: str, to: str) -> bool needs { PosixSys } {
     let c_from = PathC.from_str(from) ?? return false
     let c_to = PathC.from_str(to) ?? return false
@@ -422,6 +460,17 @@ pub fn stat_path(path: str) -> Option<Stat> needs { PosixSys } {
     let st = Stat.zero()
     try {
         PosixSys.stat(c, mut st)?
+        .Some(st)
+    } catch {
+        std.os.Errno { .. } => .None
+    }
+}
+
+pub fn lstat_path(path: str) -> Option<Stat> needs { PosixSys } {
+    let c = PathC.from_str(path) ?? return .None
+    let st = Stat.zero()
+    try {
+        PosixSys.lstat(c, mut st)?
         .Some(st)
     } catch {
         std.os.Errno { .. } => .None
@@ -492,34 +541,87 @@ pub struct PollOutcome {
 }
 
 pub fn poll_fd(fd: i32, events: i16, timeout_ms: i32) -> PollOutcome needs { PosixSys } {
-    let batch = PollBatch { items: [PollFd { fd: -1, events: 0, revents: 0 }; 64] }
-    batch.items[0] = PollFd { fd: fd, events: events, revents: 0 }
-    let rc = try {
-        PosixSys.poll(mut batch, 1, timeout_ms)?
-    } catch {
-        e => {
-            if errno_is(e, "EINTR") {
+    let timed = timeout_ms >= 0
+    let deadline = if timed { now_monotonic_ms() + timeout_ms.to_u64() } else { 0 }
+    loop {
+        let remaining_ms: i32 = if timed {
+            let now = now_monotonic_ms()
+            if now >= deadline {
                 0
             } else {
-                -1
+                let left = deadline - now
+                if left > 0x7fff_ffff { 0x7fff_ffff } else { left.to_i32() }
+            }
+        } else {
+            -1
+        }
+        let batch = PollBatch { items: [PollFd { fd: -1, events: 0, revents: 0 }; 64] }
+        batch.items[0] = PollFd { fd: fd, events: events, revents: 0 }
+        let outcome: Option<i32> = try {
+            .Some(PosixSys.poll(mut batch, 1, remaining_ms)?)
+        } catch {
+            e => {
+                if errno_is(e, "EINTR") {
+                    if timed && now_monotonic_ms() >= deadline {
+                        .Some(0)
+                    } else {
+                        .None
+                    }
+                } else {
+                    .Some(-1)
+                }
+            }
+        }
+        match outcome {
+            .None => continue
+            .Some(rc) => {
+                if rc < 0 {
+                    return PollOutcome { ready: false, failed: true, revents: 0 }
+                }
+                if rc == 0 {
+                    return PollOutcome { ready: false, failed: false, revents: 0 }
+                }
+                let revents = batch.items[0].revents
+                return PollOutcome { ready: true, failed: false, revents: revents }
             }
         }
     }
-    if rc < 0 {
-        return PollOutcome { ready: false, failed: true, revents: 0 }
-    }
-    if rc == 0 {
-        return PollOutcome { ready: false, failed: false, revents: 0 }
-    }
-    let revents = batch.items[0].revents
-    PollOutcome { ready: true, failed: false, revents: revents }
 }
 
 pub fn poll_fds(mut batch: PollBatch, nfds: u32, timeout_ms: i32) -> i32 needs { PosixSys } {
-    try {
-        PosixSys.poll(mut batch, nfds, timeout_ms)?
-    } catch {
-        std.os.Errno { .. } => -1
+    let timed = timeout_ms >= 0
+    let deadline = if timed { now_monotonic_ms() + timeout_ms.to_u64() } else { 0 }
+    loop {
+        let remaining_ms: i32 = if timed {
+            let now = now_monotonic_ms()
+            if now >= deadline {
+                0
+            } else {
+                let left = deadline - now
+                if left > 0x7fff_ffff { 0x7fff_ffff } else { left.to_i32() }
+            }
+        } else {
+            -1
+        }
+        let outcome: Option<i32> = try {
+            .Some(PosixSys.poll(mut batch, nfds, remaining_ms)?)
+        } catch {
+            e => {
+                if errno_is(e, "EINTR") {
+                    if timed && now_monotonic_ms() >= deadline {
+                        .Some(0)
+                    } else {
+                        .None
+                    }
+                } else {
+                    .Some(-1)
+                }
+            }
+        }
+        match outcome {
+            .None => continue
+            .Some(rc) => return rc,
+        }
     }
 }
 
@@ -670,10 +772,18 @@ pub fn create_pipe() -> Option<(i32, i32)> needs { PosixSys } {
     let pair = I32Pair { a: -1, b: -1 }
     try {
         PosixSys.pipe(mut pair)?
-        .Some((pair.a, pair.b))
     } catch {
-        std.os.Errno { .. } => .None
+        std.os.Errno { .. } => return .None
     }
+    if pair.a < 0 || pair.b < 0 {
+        return .None
+    }
+    if !set_cloexec(pair.a) || !set_cloexec(pair.b) {
+        close_raw(pair.a)
+        close_raw(pair.b)
+        return .None
+    }
+    .Some((pair.a, pair.b))
 }
 
 pub fn random_bytes_16() -> [u8; 16] needs { PosixSys } {

@@ -29,7 +29,7 @@ pub const TIP_COFFEE: str = "Support the developer"
 
 pub const ABOUT_BODY_PREFIX: str = "A tiny menu bar app that turns off the MagSafe LED on sleep and restores it on wake — or keeps it off completely in Always Off mode.\n\nApplication version: "
 pub const ABOUT_HELPER_LABEL: str = "\nHelper up to date: "
-pub const ABOUT_BODY_SUFFIX: str = "\n\nMade with ♥️ by Abitbol\n\nSupport me on Kofi ☕: https://ko-fi.com/realabitbol"
+pub const ABOUT_BODY_SUFFIX: str = "\n\nMade with ♥️ by Abitbol"
 
 pub const UNINSTALL_TITLE: str = "Uninstall MagSleep"
 pub const UNINSTALL_INFO: str = "This will remove the helper and restore the MagSafe LED to macOS control. This action cannot be undone."
@@ -43,9 +43,7 @@ pub const REINSTALL_TITLE: str = "Can't connect to helper"
 pub const REINSTALL_INFO: str = "MagSleep installed the helper but can't reach it. Reinstalling usually fixes this — you will be asked for your admin password."
 
 pub const ONBOARDING_TITLE: str = "Welcome to MagSleep"
-pub const ONBOARDING_INFO: str = "Turn the MagSafe LED off while your Mac sleeps — or keep it off completely.\n\nChoose Sleep Mode or Always Off; MagSleep installs a small helper to control the LED. You'll be asked for your administrator password once."
-pub const ONBOARDING_INSTALL_SLEEP: str = "Install & Start (Sleep Mode)"
-pub const ONBOARDING_INSTALL_ALWAYS_OFF: str = "Install & Start (Always Off)"
+pub const ONBOARDING_SUBTITLE: str = "Turn the MagSafe LED off while your Mac sleeps — or keep it off completely."
 pub const ONBOARDING_CANCEL: str = "Cancel & Quit"
 
 pub const LAUNCH_PROMPT_KEY: str = "LaunchAtLoginPromptShown"

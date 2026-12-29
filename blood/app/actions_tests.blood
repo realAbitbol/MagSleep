@@ -5,13 +5,18 @@ test "percent encode escapes reserved bytes" {
     assert percent_encode("a b/?") == "a%20b%2F%3F"
 }
 
-@target(os: "macos")
 test "failure message includes installer stderr detail" {
     provide { FoundationRaw, std.mem.Arena } {
         let base = AppContext {}
-        base.error_text = nsstring_or_empty("refusing to install: bad bundle")
+        set_error_text(mut base, "refusing to install: bad bundle")
         assert failure_message(base, "Failed to update helper.") == "Failed to update helper.: refusing to install: bad bundle"
         let empty = AppContext {}
         assert failure_message(empty, "Failed to update helper.") == "Failed to update helper."
     }
+}
+
+test "privileged script cancellation is detected" {
+    assert is_cancellation("execution error: User canceled. (-128)")
+    assert is_cancellation("execution error: User cancelled. (-128)")
+    assert !is_cancellation("refusing to install: tampered app")
 }

@@ -54,21 +54,89 @@ pub fn get_status_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRa
     nsstring_or_empty(description)
 }
 
-pub fn get_status_details_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
-    let (installed, running, enabled, mode, night, current) = helper_status_details()
+@derive(Eq, Show)
+pub struct StatusDetailsRecord {
+    pub installed: bool
+    pub running: bool
+    pub enabled: bool
+    pub mode: magsleep.core.OperationMode
+    pub night_schedule: bool
+    pub helper_up_to_date: Option<bool>
+}
+
+pub fn status_details_record(
+    installed: bool,
+    running: bool,
+    enabled: bool,
+    mode: magsleep.core.OperationMode,
+    night: bool,
+    current: Option<bool>,
+) -> StatusDetailsRecord {
+    let helper_up_to_date: Option<bool> = if installed { current } else { .None }
+    StatusDetailsRecord {
+        installed: installed,
+        running: running,
+        enabled: enabled,
+        mode: mode,
+        night_schedule: night,
+        helper_up_to_date: helper_up_to_date,
+    }
+}
+
+@derive(Copy)
+pub struct StatusJob {
+    pub cmd_addr: u64 = 0
+    pub kind: u32 = 0
+    pub installed: bool = false
+    pub running: bool = false
+    pub enabled: bool = false
+    pub mode: magsleep.core.OperationMode = .Sleep
+    pub night_schedule: bool = false
+    pub current_known: bool = false
+    pub current: bool = false
+    pub text_buf: [u8; 256] = [0; 256]
+    pub text_len: u64 = 0
+}
+
+pub fn StatusJob.set_text(mut job: StatusJob, text: str) {
+    job.text_len = if text.len() > 256 { 256 } else { text.len() }
+    for i in 0..job.text_len {
+        job.text_buf[i] = text.byte(i)
+    }
+}
+
+pub fn StatusJob.text(job: StatusJob) -> str {
+    try {
+        std.bytes.to_str(job.text_buf[0..job.text_len])?
+    } catch {
+        std.Malformed { .. } => ""
+    }
+}
+
+pub fn status_details_object(record: StatusDetailsRecord) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     let dict = FoundationRaw.dictionary(FoundationRaw.nsmutabledict())
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(installed), nsstring_static("installed"))
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(running), nsstring_static("running"))
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(enabled), nsstring_static("enabled"))
-    FoundationRaw.dict_set_object(dict, nsstring_or_empty(mode.raw_value()), nsstring_static("mode"))
-    FoundationRaw.dict_set_object(dict, nsnumber_bool(night), nsstring_static("nightSchedule"))
-    if installed {
-        match current {
-            .Some(is_current) => {
-                FoundationRaw.dict_set_object(dict, nsnumber_bool(is_current), nsstring_static("helperUpToDate"))
-            }
-            .None => {}
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.installed), nsstring_static("installed"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.running), nsstring_static("running"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.enabled), nsstring_static("enabled"))
+    FoundationRaw.dict_set_object(dict, nsstring_or_empty(record.mode.raw_value()), nsstring_static("mode"))
+    FoundationRaw.dict_set_object(dict, nsnumber_bool(record.night_schedule), nsstring_static("nightSchedule"))
+    match record.helper_up_to_date {
+        .Some(is_current) => {
+            FoundationRaw.dict_set_object(dict, nsnumber_bool(is_current), nsstring_static("helperUpToDate"))
         }
+        .None => {}
     }
     dict
+}
+
+pub fn get_status_details_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
+    let (installed, running, enabled, mode, night, current) = helper_status_details()
+    let record = status_details_record(installed, running, enabled, mode, night, current)
+    status_details_object(record)
+}
+
+pub fn status_details_from_job(job: StatusJob) -> ObjH needs { FoundationRaw, std.mem.Arena } {
+    let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
+    let record = status_details_record(job.installed, job.running, job.enabled, job.mode, job.night_schedule, current)
+    status_details_object(record)
 }

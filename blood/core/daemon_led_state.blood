@@ -59,6 +59,9 @@ pub fn DaemonLEDState.target(state: DaemonLEDState, config: DaemonConfig, is_nig
 
 pub fn DaemonLEDState.write_decision(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> Option<MagSafeColor> {
     let target = state.target(config, is_night)
+    if !config.enabled && state.last_written_color.is_none() {
+        return .None
+    }
     let dedup = match (target, state.last_written_color) {
         (.System, .Some(.System)) => true
         _ => false,
@@ -99,7 +102,8 @@ pub fn DaemonLEDState.reassert(
     live_power_awake: Option<bool>,
 ) -> DaemonReassertOutcome {
     if !config.enabled {
-        return DaemonReassertOutcome { cleared_stale_sleep: false, write: .None }
+        let write = state.write_decision(config, is_night)
+        return DaemonReassertOutcome { cleared_stale_sleep: false, write: write }
     }
     let cleared = state.heal_stale_sleep(live_power_awake)
     let write = state.write_decision(config, is_night)

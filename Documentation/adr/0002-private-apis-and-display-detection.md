@@ -13,8 +13,9 @@ interfaces macOS does not document or expose through supported app APIs:
   Values observed: `0` = macOS control, `1` = off, `3` = green, `4` = amber. Writes require root, so
   they live in a privileged LaunchDaemon, not the user app.
 - **System sleep/wake:** supported `IORegisterForSystemPower` notifications (including
-  `kIOMessageCanSystemSleep` → `IOAllowPowerChange`) and `IOPSNotificationCreateRunLoopSource` for
-  power-source changes (plug/unplug).
+  `kIOMessageCanSystemSleep` → `IOAllowPowerChange`). Power-source changes have no IOPS callback in
+  the Blood helper; the 3-second re-assert watchdog converges charger plug/unplug and sleep/wake
+  transitions instead.
 - **Night schedule:** `corebrightnessdiag sunschedule` (undocumented diagnostic tool, located under
   `/usr/libexec/` on newer macOS or `/usr/bin/` older) gives sunset/sunrise. When absent, unparseable,
   or timed out, the daemon falls back to a local 20:00–07:00 window.
@@ -44,8 +45,8 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
 1. **MagSafe LED:** continue writing `ACLC` via the root helper's `MagSafeLED` API. `0` is always
    restored before exit/uninstall; failed writes drop and retry the persistent SMC connection.
 2. **Sleep/wake:** use `IORegisterForSystemPower` for system sleep/wake and seed the sleep flag once
-   at startup from the `sleepimage` heuristic. Use `IOPSNotificationCreateRunLoopSource` to
-   re-assert Always Off across charger plug/unplug.
+   at startup from the `sleepimage` heuristic. The 3-second re-assert watchdog handles charger
+   plug/unplug and other missed transitions (no IOPS notification source is used).
 3. **Watchdog live state:** while it believes the system is asleep, the 3s re-assert timer reads
    `IOPMrootDomain`'s `IOPowerManagement` (`CurrentPowerState == MaxPowerState` = awake; lower =
    asleep/not fully awake; missing/invalid = unknown). A positive awake result clears a stale sleep
@@ -60,18 +61,23 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
      (`nil`), keep current state (the internal panel is intentionally off; external-only display
      sleep is not auto-detected; full system sleep still works);
    - no internal framebuffer or malformed brightness → unknown (`nil`).
-   External framebuffer brightness is ignored. The poll runs while Disabled too, but write dedup
-   keeps SMC traffic at zero; re-enabling uses the tracked state.
-5. **Display-off fallback:** if no internal framebuffer brightness exists at startup, fall back to
-   the legacy `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
+   External framebuffer brightness is ignored. The poll runs while Disabled too, but periodic SMC
+   writes are skipped; a transition from a forced color to Disabled retries the restore-to-system
+   write on the watchdog if it fails, and re-enabling uses the tracked state.
+5. **Display-off fallback:** if no internal framebuffer brightness exists at startup, seed the
+   display state from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to legacy
+   `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
    `deviceHasPoweredOn`) so systems exposing only that path retain prior behavior.
-6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` every 30 minutes through
-   `BoundedProcess` (10s timeout), parse with `SunSchedule`; fall back to a local 20:00–07:00 night
-   window on absence/parse failure/timeout. The 3s re-assert timer converges across the night
-   boundary.
+6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` from `/usr/libexec` or `/usr/bin`
+   every 30 minutes through `BoundedProcess` (10s timeout), trying each candidate until one parses;
+   trigger an immediate refresh on system wake, invalidate schedules whose date is stale, and fall
+   back to a local 20:00–07:00 night window on absence/parse failure/timeout. The 3s re-assert timer
+   converges across the night boundary.
 7. **Diagnostics:** expose a read-only `magsleep-helper --status` JSON snapshot and `make doctor`
    (`scripts/doctor.sh`, no sudo) so support can inspect installed/bundled helper hashes/revisions,
-   socket/launchd state, config, xattrs, and codesign without privileged writes.
+   socket/launchd state, config, xattrs, and codesign without privileged writes. App operation
+   failures are appended to `~/Library/Logs/MagSleep/app.log`; helper stderr is launchd's
+   `/Library/Logs/MagSleep/helper.log`.
 
 ## Privacy and security posture
 
@@ -80,22 +86,24 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
 - The privileged daemon's only socket is `/var/run/magsleep.sock` (mode 0666, root-owned); every
   request is authorized by `getpeereid` against the console user and fails closed when the console
   user cannot be determined. The status one-shot (`--status`) and doctor are read-only and never
-  touch the SMC, config, or socket.
+  modify the SMC, config, or socket (they only read config/status files).
 - Reading registry properties and polling framebuffer brightness requires no additional entitlement;
   writing `ACLC` requires root and is confined to the small privileged helper, invoked via a bundled
-  script with `do shell script … with administrator privileges` after signature + cdhash pin checks
-  (see ADR 0001 and SECURITY.md).
+  script with `do shell script … with administrator privileges` after a clean environment is
+  established and staged bundle/helper cdhash/plist-hash verification passes (see ADR 0001 and
+  SECURITY.md).
 - Private APIs can change or disappear in any macOS or firmware update. The code therefore treats
   missing services/properties as unknown/fallback rather than failing the daemon, bounds every
-  private subprocess, and keeps decisions unit-tested (`DisplayPowerStateTests`,
-  `DaemonLEDStateTests`, `SunScheduleTests`, `DayNightTests`). If `ACLC` or the display signal
-  changes, the consequence is degraded LED/display handling, not a privilege or data exposure.
+  private subprocess, and keeps decisions unit-tested (`blood/core/state_tests.blood`,
+  `blood/core/sun_schedule_tests.blood`, `blood/core/core_tests.blood`,
+  `blood/helper/helper_tests.blood`). If `ACLC` or the display signal changes, the consequence is
+  degraded LED/display handling, not a privilege or data exposure.
 
 ## References
 
-- `blood/helper/power.blood` (`PowerDaemon`, display polling/fallback,
-  `--status`, watchdog heal)
+- `blood/helper/power.blood` (`Daemon`, display polling/fallback, sun refresh, watchdog heal)
+- `blood/helper/main.blood` (`--status`, entry)
 - `blood/core/display_power_state.blood`, `daemon_led_state.blood`, `sun_schedule.blood`,
   `smc.blood`
-- `blood/core/state_tests.blood`, `sun_schedule_tests.blood`
+- `blood/core/state_tests.blood`, `sun_schedule_tests.blood`, `blood/helper/helper_tests.blood`
 - `scripts/doctor.sh`, `Makefile` (`doctor`)

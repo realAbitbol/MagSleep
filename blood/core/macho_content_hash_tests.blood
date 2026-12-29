@@ -152,8 +152,44 @@ test "macho fat finds arm64 second and rejects unsupported containers" {
     assert hex_sha256_of_bytes(out_of_bounds.view_of()).is_none()
 }
 
+test "macho hash rejects truncated load command sizes" {
+    // LC_SEGMENT_64 claims 32 bytes, too small to cover the 64-byte fields read.
+    let seg = std.bytes.Bytes.with_capacity(128)
+    seg.push_u32_le(0xfeedfacf)
+    seg.push_u32_le(MO_ARM64)
+    seg.push_u32_le(0)
+    seg.push_u32_le(2)
+    seg.push_u32_le(1)
+    seg.push_u32_le(32)
+    seg.push_u32_le(0)
+    seg.push_u32_le(0)
+    seg.push_u32_le(0x19)
+    seg.push_u32_le(32)
+    seg.push_str("__LINKEDIT")
+    mo_zeros(mut seg, 6)
+    mo_zeros(mut seg, 64)
+    assert hex_sha256_of_bytes(seg.view_of()).is_none()
+
+    // LC_CODE_SIGNATURE claims 12 bytes, too small for dataoff/datasize.
+    let sig = std.bytes.Bytes.with_capacity(128)
+    sig.push_u32_le(0xfeedfacf)
+    sig.push_u32_le(MO_ARM64)
+    sig.push_u32_le(0)
+    sig.push_u32_le(2)
+    sig.push_u32_le(1)
+    sig.push_u32_le(12)
+    sig.push_u32_le(0)
+    sig.push_u32_le(0)
+    sig.push_u32_le(0x1d)
+    sig.push_u32_le(12)
+    sig.push_u32_le(48)
+    sig.push_u32_le(8)
+    mo_zeros(mut sig, 64)
+    assert hex_sha256_of_bytes(sig.view_of()).is_none()
+}
+
 test "lipo produced universal binary matches thin arm64 hash" {
-    provide { PosixSys, std.sys.Host } {
+    provide { PosixSys, std.sys.SystemProcess } {
         assert path_exists("/usr/bin/lipo")
         let arm = mo_make(0x41, 0x01, 32, 32, 16, MO_ARM64, 2)
         let intel = mo_make(0x42, 0x02, 64, 64, 32, MO_X86_64, 2)

@@ -13,8 +13,9 @@ if ! command -v blood >/dev/null 2>&1; then
     echo "error: blood is not on PATH (expected Blood 0.0.25)" >&2
     exit 1
 fi
-if ! blood --version 2>&1 | grep -q '0\.0\.25'; then
-    echo "error: Blood 0.0.25 is required (found: $(blood --version 2>&1 | head -1))" >&2
+BLOOD_VERSION_OUTPUT="$(blood --version 2>&1)"
+if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]+0\.0\.25([[:space:]]|$) ]]; then
+    echo "error: Blood 0.0.25 is required (found: ${BLOOD_VERSION_OUTPUT%%$'\n'*})" >&2
     exit 1
 fi
 
@@ -51,17 +52,23 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 blood build magsleep.app.main --target macos-arm64 -o "$APP/Contents/MacOS/MagSleep"
 blood build magsleep.helper.main --target macos-arm64 -o "$APP/Contents/Resources/magsleep-helper"
 
-cp packaging/com.magsleep.helper.plist "$APP/Contents/Resources/"
-cp packaging/MagSleep.sdef "$APP/Contents/Resources/"
-cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-cp scripts/install-helper.sh scripts/uninstall-helper.sh "$APP/Contents/Resources/"
-chmod +x "$APP/Contents/Resources/"*.sh "$APP/Contents/Resources/magsleep-helper"
+ cp packaging/com.magsleep.helper.plist "$APP/Contents/Resources/"
+ cp packaging/MagSleep.sdef "$APP/Contents/Resources/"
+ cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+ cp scripts/install-helper.sh scripts/uninstall-helper.sh "$APP/Contents/Resources/"
+ chmod +x "$APP/Contents/Resources/"*.sh "$APP/Contents/Resources/magsleep-helper"
+ HELPER_PLIST_SHA="$(shasum -a 256 "$APP/Contents/Resources/com.magsleep.helper.plist" | awk '{print $1}')"
+ if ! [[ "$HELPER_PLIST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+     echo "error: could not hash the bundled LaunchDaemon plist (got '${HELPER_PLIST_SHA}'); refusing to build" >&2
+     exit 1
+ fi
+ printf '%s' "$HELPER_PLIST_SHA" > "$APP/Contents/Resources/helper-plist-sha256.txt"
 
 scripts/fetch-sparkle.sh
 cp -R .build/sparkle/Sparkle.framework "$APP/Contents/Frameworks/"
 
-HELPER_REV="$(git log -1 --format=%h -- \
-    blood/core blood/helper packaging/com.magsleep.helper.plist scripts/install-helper.sh 2>/dev/null || true)"
+ HELPER_REV="$(git log -1 --format=%h -- \
+     blood/core blood/helper packaging/com.magsleep.helper.plist scripts/install-helper.sh scripts/uninstall-helper.sh 2>/dev/null || true)"
 if [ -z "$HELPER_REV" ]; then
     HELPER_REV="unknown"
 fi

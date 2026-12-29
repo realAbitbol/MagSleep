@@ -1,0 +1,130 @@
+namespace magsleep.app
+
+
+test "status title and symbol precedence" {
+    let missing = AppContext {}
+    assert status_title(missing) == "Helper not installed"
+    assert status_symbol(missing) == "exclamationmark.triangle"
+
+    let installing = AppContext {}
+    installing.is_installing = true
+    assert status_title(installing) == "Installing helper…"
+    assert status_symbol(installing) == "hourglass"
+
+    let waiting = AppContext {}
+    waiting.waiting_for_daemon = true
+    assert status_title(waiting) == "Waiting for helper…"
+    assert status_symbol(waiting) == "hourglass"
+
+    let down = AppContext {}
+    down.installed = true
+    assert status_title(down) == "Helper not running"
+    assert status_symbol(down) == "exclamationmark.triangle"
+
+    let upgrade = AppContext {}
+    upgrade.installed = true
+    upgrade.loaded = true
+    upgrade.needs_upgrade = true
+    assert status_title(upgrade) == "Helper update available"
+    assert status_symbol(upgrade) == "arrow.down.circle"
+
+    let disabled = AppContext {}
+    disabled.installed = true
+    disabled.loaded = true
+    assert status_title(disabled) == "Disabled"
+    assert status_symbol(disabled) == "circle.slash"
+
+    let sleep = AppContext {}
+    sleep.installed = true
+    sleep.loaded = true
+    sleep.enabled = true
+    sleep.mode = .Sleep
+    assert status_title(sleep) == "Sleep Mode Active"
+    assert status_symbol(sleep) == "moon.zzz"
+
+    let always = AppContext {}
+    always.installed = true
+    always.loaded = true
+    always.enabled = true
+    always.mode = .AlwaysOff
+    assert status_title(always) == "Always Off Active"
+    assert status_symbol(always) == "bolt.slash"
+}
+
+test "fixed text cache, error buffer and config acknowledgement" {
+    let state = AppContext {}
+    assert state.error_text_len == 0
+    assert error_text_str(state) == ""
+    set_error_text(mut state, "first error")
+    assert error_text_str(state) == "first error"
+    clear_error_text(mut state)
+    assert error_text_str(state) == ""
+
+    let buf: [u8; 16] = [0; 16]
+    buf[0] = 'a'
+    buf[1] = 'b'
+    assert fixed_text_equals(buf, 2, "ab")
+    assert !fixed_text_equals(buf, 2, "a")
+    assert !fixed_text_equals(buf, 2, "ac")
+
+    let ack = magsleep.core.DaemonConfig.new(.AlwaysOff, false, true)
+    let acked = apply_config_ack(mut state, .Some(ack))
+    assert acked.mode == .AlwaysOff
+    assert !acked.enabled
+    assert acked.night_schedule
+    let unchanged = apply_config_ack(mut acked, .None)
+    assert unchanged.mode == .AlwaysOff
+
+    let result = BackgroundResult {}
+    result.set_error("persist failed")
+    assert result.error_text() == "persist failed"
+}
+
+test "onboarding close gate and AppleScript status record" {
+    let state = AppContext {}
+    assert onboarding_should_close(state) == 0u8
+    state.onboarding_allows_close = true
+    assert onboarding_should_close(state) == 1u8
+
+    let record = status_details_record(true, true, true, .AlwaysOff, true, .Some(false))
+    assert record.installed
+    assert record.running
+    assert record.enabled
+    assert record.mode == .AlwaysOff
+    assert record.night_schedule
+    assert record.helper_up_to_date == .Some(false)
+
+    let absent = status_details_record(false, false, false, .Sleep, false, .Some(true))
+    assert absent.helper_up_to_date.is_none()
+}
+
+@target(os: "macos")
+test "empty NSString fallback is a real string object" {
+    provide { FoundationRaw, std.mem.Arena } {
+        let embedded = nsstring_or_empty("a\u{0}b")
+        assert objc_to_str(embedded) == ""
+        let empty = nsstring_static("")
+        assert objc_to_str(empty) == ""
+    }
+}
+
+test "background result buffers round trip command and status job" {
+    let result = BackgroundResult { op: 4, flags: 2 }
+    result.set_command("nightschedule:on")
+    assert result.command_text() == "nightschedule:on"
+    result.set_error("helper unavailable")
+    assert result.error_text() == "helper unavailable"
+
+    let job = StatusJob {}
+    job.set_text("sleep mode")
+    assert job.text() == "sleep mode"
+    job.installed = true
+    job.running = true
+    job.enabled = true
+    job.mode = .AlwaysOff
+    job.current_known = true
+    job.current = false
+    let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
+    let record = status_details_record(job.installed, job.running, job.enabled, job.mode, job.night_schedule, current)
+    assert record.helper_up_to_date == .Some(false)
+}

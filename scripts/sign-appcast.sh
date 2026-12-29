@@ -21,27 +21,30 @@ STAGE="${2:?}"
 TAG="v$VERSION"
 ASSET_URL="https://github.com/realAbitbol/MagSleep/releases/download/$TAG/MagSleep-$VERSION.zip"
 
-# The appcast is signed with the SPARKLE_EDDSA_KEY secret. If that key doesn't
-# derive the public key embedded in the app (packaging/Info.plist →
-# SUPublicEDKey), every Sparkle client would silently reject the signed update.
-# Fail before signing/publishing. Local flows without the env var skip this.
+# The appcast is signed with the SPARKLE_EDDSA_KEY secret. If that key is
+# missing/empty, or doesn't derive the public key embedded in the app
+# (packaging/Info.plist → SUPublicEDKey), every Sparkle client would silently
+# reject the signed update. Fail closed before signing/publishing; there is no
+# unauthenticated local bypass.
+if [ -z "${SPARKLE_EDDSA_KEY:-}" ]; then
+    echo "error: SPARKLE_EDDSA_KEY is not set; refusing to sign the appcast" >&2
+    exit 1
+fi
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 export PATH="$HOME/.blood/bin:$PATH"
-if [ -n "${SPARKLE_EDDSA_KEY:-}" ]; then
-    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
-    ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-    if [ "$(uname -m)" = "arm64" ] && command -v blood >/dev/null 2>&1; then
-        mkdir -p "$ROOT_DIR/.build/tools"
-        ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
-        "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
-            echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
-            exit 1
-        }
-    else
-        python3 "$ROOT_DIR/scripts/verify-sparkle-key.py" "$ROOT_DIR/packaging/Info.plist" || {
-            echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
-            exit 1
-        }
-    fi
+if [ "$(uname -m)" = "arm64" ] && command -v blood >/dev/null 2>&1; then
+    mkdir -p "$ROOT_DIR/.build/tools"
+    ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
+    "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
+        echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
+        exit 1
+    }
+else
+    python3 "$ROOT_DIR/scripts/verify-sparkle-key.py" "$ROOT_DIR/packaging/Info.plist" || {
+        echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
+        exit 1
+    }
 fi
 
 # Locate generate_appcast: the fetched Sparkle tool, then PATH.
@@ -65,16 +68,26 @@ fi
 
 # Point the enclosure at the release asset (generate_appcast writes a relative
 # URL) and guard the rewrite so a format change can't silently 404 the feed.
-sed -i '' -E "s|url=\"[^\"]*MagSleep-$VERSION\.zip\"|url=\"$ASSET_URL\"|" "$STAGE/appcast.xml"
-grep -q "releases/download/$TAG/" "$STAGE/appcast.xml" || {
+# Rewrite via a temp file so GNU and BSD sed both work (no `sed -i ''`).
+TMP_APPCAST="$(mktemp "$STAGE/appcast.xml.XXXXXX")"
+if ! sed -E "s|url=\"[^\"]*MagSleep-$VERSION\.zip\"|url=\"$ASSET_URL\"|" \
+        "$STAGE/appcast.xml" > "$TMP_APPCAST"; then
+    rm -f "$TMP_APPCAST"
     echo "error: enclosure URL rewrite failed for $TAG" >&2
     exit 1
-}
+fi
+chmod 0644 "$TMP_APPCAST"
+mv "$TMP_APPCAST" "$STAGE/appcast.xml"
+if ! grep -Fq "releases/download/$TAG/" "$STAGE/appcast.xml"; then
+    echo "error: enclosure URL rewrite failed for $TAG" >&2
+    exit 1
+fi
 # The NEW entry must be EdDSA-signed. (The seed's older entries are already
 # signed, so check the new item specifically, not just any signature.)
-grep -A5 "releases/download/$TAG/" "$STAGE/appcast.xml" | grep -q "sparkle:edSignature" || {
+SIGNATURE_CONTEXT="$(grep -A5 -F "releases/download/$TAG/" "$STAGE/appcast.xml" || true)"
+if [[ "$SIGNATURE_CONTEXT" != *"sparkle:edSignature"* ]]; then
     echo "error: no EdDSA signature on the $TAG appcast entry — SPARKLE_EDDSA_KEY mismatch?" >&2
     exit 1
-}
+fi
 
 echo "signed appcast entry for $TAG"

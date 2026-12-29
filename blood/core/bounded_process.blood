@@ -1,6 +1,7 @@
 namespace magsleep.core
 
 pub const MAX_PROCESS_OUTPUT_BYTES: u64 = 4 * 1024 * 1024
+priv const PROCESS_READ_SLICE_NS: u64 = 50_000_000
 
 @derive(Eq, Show)
 pub struct BoundedProcessResult {
@@ -8,6 +9,29 @@ pub struct BoundedProcessResult {
     pub stdout: Vec<u8>
     pub stderr: Vec<u8>
     pub timed_out: bool
+    pub truncated: bool = false
+}
+
+priv fn exit_status(exit: std.sys.Exit) -> i32 {
+    match exit {
+        .Code { code } => code.to_i32()
+        .Signal { number } => 128 + number.to_i32()
+        .Unknown => -1,
+    }
+}
+
+priv fn append_capped(mut dest: std.bytes.Bytes, source: std.bytes.Bytes, limit: u64, mut truncated: bool) {
+    if source.len() == 0 {
+        return
+    }
+    let room = if dest.len() >= limit { 0 } else { limit - dest.len() }
+    if source.len() > room {
+        truncated = true
+    }
+    let take = if source.len() > room { room } else { source.len() }
+    if take > 0 {
+        dest.push_bytes(source.view_of()[0..take])
+    }
 }
 
 pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds: f64) -> BoundedProcessResult needs { std.sys.Process } {
@@ -16,10 +40,9 @@ pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds
         std.sys.arg(mut cmd, arg)
     }
     let ns_f = timeout_seconds * 1_000_000_000.0
-    let ns = if ns_f <= 0.0 { 1 } else { ns_f.to_u64() }
-    std.sys.timeout(mut cmd, ns)
-    let out = try {
-        std.sys.run_bytes(cmd, MAX_PROCESS_OUTPUT_BYTES)?
+    let ns = if ns_f < 1.0 { 1 } else { ns_f.to_u64() }
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
     } catch {
         e => {
             let timed = e.kind is .TimedOut
@@ -28,18 +51,88 @@ pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds
                 stdout: Vec.new(),
                 stderr: Vec.new(),
                 timed_out: timed,
+                truncated: false,
             }
         }
     }
-    let status: i32 = match out.status {
-        .Code { code } => code.to_i32()
-        .Signal { number } => 128 + number.to_i32()
-        .Unknown => -1,
+    child.close_stdin()
+    let started = std.perf.now_ns()
+    let deadline = if ns > std.u64.MAX - started { std.u64.MAX } else { started + ns }
+    let stdout = std.bytes.Bytes.new()
+    let stderr = std.bytes.Bytes.new()
+    let scratch_out = std.bytes.Bytes.with_capacity(65536)
+    let scratch_err = std.bytes.Bytes.with_capacity(65536)
+    let truncated = false
+    let timed_out = false
+    let exit: std.sys.Exit = .Unknown
+    let exited = false
+    let previous_stderr_data = false
+    loop {
+        let now = std.perf.now_ns()
+        if now >= deadline {
+            timed_out = true
+            break
+        }
+        let remaining = deadline - now
+        let max_slice = if previous_stderr_data { 1_000_000 } else { PROCESS_READ_SLICE_NS }
+        let slice = if remaining > max_slice { max_slice } else { remaining }
+        scratch_out.clear()
+        let _ = try {
+            child.read_stdout_within(mut scratch_out, slice)?
+        } catch {
+            std.sys.IoError { .. } => 0
+        }
+        append_capped(mut stdout, scratch_out, MAX_PROCESS_OUTPUT_BYTES, mut truncated)
+        let now2 = std.perf.now_ns()
+        if now2 >= deadline {
+            timed_out = true
+            break
+        }
+        let remaining2 = deadline - now2
+        let max_slice2 = if scratch_out.len() > 0 { 1_000_000 } else { PROCESS_READ_SLICE_NS }
+        let slice2 = if remaining2 > max_slice2 { max_slice2 } else { remaining2 }
+        scratch_err.clear()
+        let _ = try {
+            child.read_stderr_within(mut scratch_err, slice2)?
+        } catch {
+            std.sys.IoError { .. } => 0
+        }
+        append_capped(mut stderr, scratch_err, MAX_PROCESS_OUTPUT_BYTES, mut truncated)
+        previous_stderr_data = scratch_err.len() > 0
+        let exit_opt = try {
+            child.try_wait()?
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        match exit_opt {
+            .Some(value) => {
+                exit = value
+                exited = true
+                if scratch_out.len() == 0 && scratch_err.len() == 0 {
+                    break
+                }
+            }
+            .None => {}
+        }
     }
+    let final_status: i32 = if timed_out {
+        child.abort()
+        137
+    } else {
+        let _ = try {
+            child.wait()?
+        } catch {
+            std.sys.IoError { .. } => exit
+        }
+        if exited { exit_status(exit) } else { -1 }
+    }
+    let out_vec = std.bytes.Bytes.into_vec(move stdout)
+    let err_vec = std.bytes.Bytes.into_vec(move stderr)
     BoundedProcessResult {
-        termination_status: status,
-        stdout: out.stdout,
-        stderr: out.stderr,
-        timed_out: out.timed_out,
+        termination_status: final_status,
+        stdout: out_vec,
+        stderr: err_vec,
+        timed_out: timed_out,
+        truncated: truncated,
     }
 }

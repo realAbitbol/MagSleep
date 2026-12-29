@@ -6,13 +6,16 @@ pub fn show_error(message: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena 
 }
 
 pub fn failure_message(state: AppContext, fallback: str) -> str needs { FoundationRaw, std.mem.Arena } {
-    if state.error_text.some() {
-        let detail = objc_to_str(state.error_text).trim()
-        if detail.len() > 0 {
-            return "${fallback}: $detail"
-        }
+    let detail = error_text_str(state).trim()
+    if detail.len() > 0 {
+        return "${fallback}: $detail"
     }
     fallback.clone()
+}
+
+fn mark_launch_prompt_seen() needs { FoundationRaw, std.mem.Arena } {
+    let defaults = FoundationRaw.standard_defaults(FoundationRaw.nsuserdefaults())
+    FoundationRaw.defaults_set_bool(defaults, 1u8, nsstring_static(LAUNCH_PROMPT_KEY))
 }
 
 pub fn show_reconnect_prompt() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
@@ -53,38 +56,342 @@ pub fn percent_encode(text: str) -> str {
     out.finish()
 }
 
-pub fn run_install_flow(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
+
+pub fn start_install_operation(
+    mut state: AppContext,
+    onboarding: bool,
+    launch_choice: bool,
+    chosen: magsleep.core.OperationMode,
+) -> AppContext needs {
+    magsleep.core.PosixSys,
+    std.mem.Arena,
+    AppKitRaw,
+    ButtonRaw,
+    FoundationRaw,
+    ServiceManagementRaw,
+    BackgroundOps,
+} {
+    state.pending_op = 1
+    state.pending_onboarding = onboarding
+    state.pending_launch_choice = launch_choice
+    state.pending_mode = chosen
     state.is_installing = true
+    state.operation_cancelled = false
+    clear_error_text(mut state)
     state = apply_menu_state(mut state)
-    let (script_ok, script_error) = run_install_script()
-    state.error_text = if script_ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
-    let reachable = script_ok
-    if script_ok {
-        reachable = confirm_connection()
+    if !BackgroundOps.start(state.state_addr, 1, "", 0) {
+        state.is_installing = false
+        set_error_text(mut state, "could not start helper installer")
+        if !onboarding {
+            show_error(failure_message(state, "Failed to update helper."))
+        }
+        state = apply_menu_state(mut state)
     }
-    state.is_installing = false
-    state = refresh_state(mut state, true)
-    (state, reachable)
+    state
 }
 
-pub fn run_install_flow_no_confirm(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
+pub fn start_uninstall_operation(mut state: AppContext) -> AppContext needs {
+    magsleep.core.PosixSys,
+    std.mem.Arena,
+    AppKitRaw,
+    ButtonRaw,
+    FoundationRaw,
+    ServiceManagementRaw,
+    BackgroundOps,
+} {
+    state.pending_op = 2
+    state.pending_onboarding = false
     state.is_installing = true
+    state.operation_cancelled = false
+    clear_error_text(mut state)
     state = apply_menu_state(mut state)
-    let (script_ok, script_error) = run_install_script()
-    state.error_text = if script_ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
-    state.is_installing = false
-    state = refresh_state(mut state, true)
-    (state, script_ok)
+    if !BackgroundOps.start(state.state_addr, 2, "", 0) {
+        state.is_installing = false
+        set_error_text(mut state, "could not start helper uninstaller")
+        show_error(failure_message(state, "Failed to uninstall MagSleep"))
+        state = apply_menu_state(mut state)
+    }
+    state
 }
 
-pub fn run_uninstall_flow(mut state: AppContext) -> (AppContext, bool) needs { magsleep.core.PosixSys, std.mem.Arena, std.sys.Host, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw } {
-    state.is_installing = true
-    state = apply_menu_state(mut state)
-    let (ok, script_error) = run_uninstall_script()
-    state.error_text = if ok { ObjH.zero() } else { nsstring_or_empty(script_error) }
+fn onboarding_finish_failure(mut state: AppContext, message: str) needs { ControlRaw, FoundationRaw, std.mem.Arena } {
+    if state.onboarding_install_button.some() {
+        ControlRaw.control_set_enabled(state.onboarding_install_button, 1u8)
+    }
+    if state.onboarding_cancel_button.some() {
+        ControlRaw.control_set_enabled(state.onboarding_cancel_button, 1u8)
+    }
+    if state.onboarding_status_label.some() {
+        ControlRaw.control_set_text_color(state.onboarding_status_label, ControlRaw.color_red(ControlRaw.nscolor()))
+        ControlRaw.control_set_string(state.onboarding_status_label, nsstring_or_empty(message))
+        ControlRaw.control_set_hidden(state.onboarding_status_label, 0u8)
+    }
+}
+
+fn onboarding_reenable_after_cancel(mut state: AppContext) needs { ControlRaw } {
+    if state.onboarding_install_button.some() {
+        ControlRaw.control_set_enabled(state.onboarding_install_button, 1u8)
+    }
+    if state.onboarding_cancel_button.some() {
+        ControlRaw.control_set_enabled(state.onboarding_cancel_button, 1u8)
+    }
+    if state.onboarding_status_label.some() {
+        ControlRaw.control_set_hidden(state.onboarding_status_label, 1u8)
+    }
+}
+
+pub fn complete_background_operation(mut state: AppContext, result: BackgroundResult) -> AppContext needs {
+    magsleep.core.PosixSys,
+    AppKitRaw,
+    ButtonRaw,
+    FoundationRaw,
+    ServiceManagementRaw,
+    std.mem.Arena,
+    std.sys.Env,
+    std.sys.Fs,
+    WindowRaw,
+    ViewRaw,
+    ControlRaw,
+    BackgroundOps,
+    objc.Runtime,
+} {
+    if result.op == 3 {
+        let was_startup = state.pending_startup
+        let was_recovery = state.pending_recovery
+        state.pending_startup = false
+        state.pending_recovery = false
+        state.is_refreshing = false
+        state.installed = result.installed
+        state.loaded = result.loaded
+        if !result.installed {
+            state.enabled = false
+            state.mode = .Sleep
+            state.night_schedule = false
+            state.needs_upgrade = false
+            state.upgrade_known = false
+            state.helper_is_current = false
+        } else if result.has_config {
+            state.enabled = result.enabled
+            state.mode = result.mode
+            state.night_schedule = result.night_schedule
+        }
+        if result.upgrade_evaluated {
+            if result.upgrade_known {
+                state.upgrade_known = true
+                state.helper_is_current = result.helper_is_current
+                state.needs_upgrade = result.needs_upgrade
+            } else {
+                state.upgrade_known = false
+                state.helper_is_current = false
+                state.needs_upgrade = false
+            }
+        }
+        state.launches_at_login = launch_at_login_enabled()
+        if was_recovery {
+            if state.waiting_for_daemon {
+                if state.loaded {
+                    state.waiting_for_daemon = false
+                    state = apply_menu_state(mut state)
+                    return state
+                }
+                let elapsed = magsleep.core.now_monotonic_ms() - state.recovery_started_ms
+                if elapsed >= 45_000 {
+                    state.waiting_for_daemon = false
+                    state = apply_menu_state(mut state)
+                    if state.installed && !state.loaded {
+                        if show_reinstall_prompt() {
+                            return start_install_operation(mut state, false, false, .Sleep)
+                        }
+                    }
+                }
+                return state
+            }
+            state = apply_menu_state(mut state)
+            return state
+        }
+        if was_startup {
+            return finish_startup_after_refresh(mut state)
+        }
+        state = apply_menu_state(mut state)
+        return state
+    }
+    if result.op == 4 {
+        let kind = state.pending_command_kind
+        state.is_command_pending = false
+        state.pending_command_kind = 0
+        if result.command_ok {
+            if result.has_ack {
+                let ack = magsleep.core.DaemonConfig {
+                    mode: result.ack_mode,
+                    enabled: result.ack_enabled,
+                    night_schedule_enabled: result.ack_night,
+                }
+                state = apply_config_ack(mut state, .Some(ack))
+            }
+            state = apply_menu_state(mut state)
+            return state
+        }
+        let raw_detail = result.error_text()
+        let detail = if raw_detail.len() > 0 { raw_detail } else { "the helper rejected the request" }
+        set_error_text(mut state, detail)
+        if kind == 1 {
+            if state.installed && !state.loaded {
+                if show_reconnect_prompt() {
+                    return start_install_operation(mut state, false, false, .Sleep)
+                }
+            } else {
+                show_error("Failed to set the LED mode: $detail")
+            }
+        } else {
+            show_error("Failed to toggle night schedule: $detail")
+        }
+        return start_background_refresh(mut state, false, false)
+    }
+    let onboarding = state.pending_onboarding
+    let launch_choice = state.pending_launch_choice
+    let chosen = state.pending_mode
+    state.pending_op = 0
+    state.pending_onboarding = false
+    state.pending_launch_choice = false
     state.is_installing = false
-    state = refresh_state(mut state, true)
-    (state, ok)
+    state.operation_cancelled = result.cancelled
+    clear_error_text(mut state)
+    let detail = result.error_text()
+    if detail.len() > 0 {
+        log_app_event("helper operation ${result.op} failed: $detail")
+    } else if result.cancelled {
+        log_app_event("helper operation ${result.op} canceled")
+    } else if result.script_ok {
+        log_app_event("helper operation ${result.op} succeeded")
+    }
+    if result.op == 1 {
+        if result.cancelled {
+            if onboarding {
+                onboarding_reenable_after_cancel(mut state)
+            }
+            state = apply_menu_state(mut state)
+            return state
+        }
+        if !result.script_ok || !result.connection_ok {
+            if detail.len() > 0 {
+                set_error_text(mut state, detail)
+            } else if result.script_ok && !result.connection_ok {
+                set_error_text(mut state, "the helper was installed but did not become reachable")
+            }
+            state = refresh_state(mut state, true)
+            if onboarding {
+                let message = failure_message(state, "Could not install the helper")
+                onboarding_finish_failure(mut state, message)
+                return state
+            }
+            if state.installed && !state.loaded {
+                if show_reinstall_prompt() {
+                    return start_install_operation(mut state, false, false, .Sleep)
+                }
+            } else {
+                show_error(failure_message(state, "Failed to update helper."))
+            }
+            state = apply_menu_state(mut state)
+            return state
+        }
+        state = refresh_state(mut state, true)
+        if onboarding {
+            if launch_choice && state.can_manage_launch_at_login {
+                match set_launch_at_login(true) {
+                    .Ok(_) => {
+                        state.launches_at_login = true
+                    }
+                    .Err(_) => {}
+                }
+            }
+            let cmd = if chosen == .Sleep { magsleep.core.CMD_MODE_SLEEP } else { magsleep.core.CMD_MODE_ALWAYS_OFF }
+            let (sent, err, ack) = send_command_with_config(cmd)
+            if sent {
+                state = refresh_state(mut state, false)
+                state = apply_config_ack(mut state, ack)
+                state.onboarding_active = false
+                state.onboarding_allows_close = true
+                if state.onboarding_window.some() {
+                    WindowRaw.window_close(state.onboarding_window)
+                    FoundationRaw.release_obj(state.onboarding_window)
+                }
+                state.onboarding_window = ObjH.zero()
+                return state
+            }
+            let message = if err.len() > 0 {
+                "Could not apply the LED mode: $err"
+            } else {
+                "Could not apply the LED mode: the helper rejected the request"
+            }
+            set_error_text(mut state, message)
+            onboarding_finish_failure(mut state, message)
+            return state
+        }
+        state = apply_menu_state(mut state)
+        return state
+    }
+    if result.op == 2 {
+        if result.cancelled {
+            state = apply_menu_state(mut state)
+            return state
+        }
+        if !result.script_ok {
+            set_error_text(mut state, detail)
+            state = refresh_state(mut state, true)
+            show_error(failure_message(state, "Failed to uninstall MagSleep"))
+            state = apply_menu_state(mut state)
+            return state
+        }
+        if state.can_manage_launch_at_login {
+            match set_launch_at_login(false) {
+                .Ok(_) => state.launches_at_login = false
+                .Err(_) => {}
+            }
+        }
+        remove_preferences_domain()
+        terminate_app()
+        return state
+    }
+    state
+}
+
+pub fn start_background_refresh(mut state: AppContext, eval_upgrade: bool, recovery: bool) -> AppContext needs {
+    magsleep.core.PosixSys,
+    std.mem.Arena,
+    BackgroundOps,
+} {
+    if state.state_addr == 0 || state.is_refreshing || state.is_command_pending || state.is_installing {
+        return state
+    }
+    if eval_upgrade || recovery {
+        // Flags are consumed by background_work: bit 0 evaluates helper hashes.
+    }
+    let flags: u32 = if eval_upgrade { 1 } else { 0 }
+    state.is_refreshing = true
+    state.pending_recovery = recovery
+    if !BackgroundOps.start(state.state_addr, 3, "", flags) {
+        state.is_refreshing = false
+        state.pending_recovery = false
+    }
+    state
+}
+
+pub fn start_background_command(mut state: AppContext, command: str, kind: u32) -> bool needs {
+    magsleep.core.PosixSys,
+    std.mem.Arena,
+    BackgroundOps,
+} {
+    if state.state_addr == 0 || state.is_command_pending || state.is_refreshing || state.is_installing {
+        return false
+    }
+    state.is_command_pending = true
+    state.pending_command_kind = kind
+    if !BackgroundOps.start(state.state_addr, 4, command, kind) {
+        state.is_command_pending = false
+        state.pending_command_kind = 0
+        return false
+    }
+    true
 }
 
 pub fn terminate_app() needs { AppKitRaw } {
@@ -101,7 +408,6 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ButtonRaw,
     FoundationRaw,
     std.mem.Arena,
-    std.sys.Host,
     ServiceManagementRaw,
     objc.Runtime,
 } {
@@ -139,7 +445,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ControlRaw.control_set_image_scaling(icon, 3)
     ViewRaw.view_add_subview(content, icon)
 
-    let title = ControlRaw.label_with_string(ControlRaw.nstextfield(), nsstring_static("Welcome to MagSleep"))
+    let title = ControlRaw.label_with_string(ControlRaw.nstextfield(), nsstring_static(ONBOARDING_TITLE))
     ViewRaw.view_set_frame(title, objc.CgRect.new(24.0, 404.0, 432.0, 36.0))
     ControlRaw.control_set_font(title, ControlRaw.bold_system_font(ControlRaw.nsfont(), 26.0))
     ControlRaw.control_set_alignment(title, 2)
@@ -147,7 +453,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
 
     let subtitle = ControlRaw.wrapping_label_with_string(
         ControlRaw.nstextfield(),
-        nsstring_static("Turn the MagSafe LED off while your Mac sleeps — or keep it off completely."),
+        nsstring_static(ONBOARDING_SUBTITLE),
     )
     ViewRaw.view_set_frame(subtitle, objc.CgRect.new(40.0, 360.0, 400.0, 40.0))
     ControlRaw.control_set_font(subtitle, ControlRaw.system_font(ControlRaw.nsfont(), 13.0))
@@ -230,7 +536,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
 
     let cancel_button = ControlRaw.button_init(
         FoundationRaw.alloc(ControlRaw.nsbutton()),
-        nsstring_static("Cancel & Quit"),
+        nsstring_static(ONBOARDING_CANCEL),
         state.target,
         selector_or_empty("onboardingCancelAction:"),
     )
@@ -257,9 +563,9 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     state.onboarding_cancel_button = cancel_button
     state.onboarding_status_label = status_label
     state.onboarding_mode = .Sleep
-    state.onboarding_launch = false
     state.onboarding_active = true
     state.onboarding_allows_close = false
+    mark_launch_prompt_seen()
 
     WindowRaw.window_center(window)
     WindowRaw.window_show(window, .None)
@@ -293,7 +599,7 @@ pub fn onboarding_install_action(mut state: AppContext) -> AppContext needs {
     FoundationRaw,
     ServiceManagementRaw,
     std.mem.Arena,
-    std.sys.Host,
+    BackgroundOps,
 } {
     if state.is_installing {
         return state
@@ -311,50 +617,12 @@ pub fn onboarding_install_action(mut state: AppContext) -> AppContext needs {
     }
     let launch_choice = state.onboarding_launch_switch.some() && ControlRaw.control_state(state.onboarding_launch_switch) == 1
     let chosen = state.onboarding_mode
-    let (next, installed) = run_install_flow(mut state)
-    state = next
-    let ok = installed
-    let failure = if state.error_text.some() { failure_message(state, "Could not install the helper") } else { "Could not install the helper. Check that you entered an administrator password." }
-    if ok {
-        if launch_choice && state.can_manage_launch_at_login {
-            match set_launch_at_login(true) {
-                .Ok(_) => {
-                    state.launches_at_login = true
-                }
-                .Err(_) => {}
-            }
-        }
-        let cmd = if chosen == .Sleep { magsleep.core.CMD_MODE_SLEEP } else { magsleep.core.CMD_MODE_ALWAYS_OFF }
-        let (sent, err) = send_command(cmd)
-        if sent {
-            state = refresh_state(mut state, false)
-            state.onboarding_active = false
-            state.onboarding_allows_close = true
-            if state.onboarding_window.some() {
-                WindowRaw.window_close(state.onboarding_window)
-            }
-            state.onboarding_window = ObjH.zero()
-            return state
-        }
-        ok = false
-        if err.len() > 0 {
-            failure = "Could not apply the LED mode: $err"
-        } else {
-            failure = "Could not apply the LED mode: the helper rejected the request"
-        }
+    let next = start_install_operation(mut state, true, launch_choice, chosen)
+    if !next.is_installing {
+        let message = failure_message(next, "Could not install the helper")
+        onboarding_finish_failure(mut next, message)
     }
-    if state.onboarding_install_button.some() {
-        ControlRaw.control_set_enabled(state.onboarding_install_button, 1u8)
-    }
-    if state.onboarding_cancel_button.some() {
-        ControlRaw.control_set_enabled(state.onboarding_cancel_button, 1u8)
-    }
-    if state.onboarding_status_label.some() {
-        ControlRaw.control_set_text_color(state.onboarding_status_label, ControlRaw.color_red(ControlRaw.nscolor()))
-        ControlRaw.control_set_string(state.onboarding_status_label, nsstring_or_empty(failure))
-        ControlRaw.control_set_hidden(state.onboarding_status_label, 0u8)
-    }
-    state
+    next
 }
 
 pub fn onboarding_should_close(state: AppContext) -> u8 {
@@ -367,34 +635,27 @@ pub fn apply_led_mode(mut state: AppContext, mode: magsleep.core.LEDMode) -> App
     ButtonRaw,
     FoundationRaw,
     std.mem.Arena,
-    std.sys.Host,
     ServiceManagementRaw,
     WindowRaw,
     ViewRaw,
     ControlRaw,
     objc.Runtime,
+    BackgroundOps,
 } {
-    if mode != .Disabled && !state.installed {
+    if !state.installed {
+        if mode == .Disabled {
+            return state
+        }
         return show_onboarding(mut state)
     }
-    let cmd = magsleep.core.LEDMode.socket_command(mode)
-    let (ok, err) = send_command(cmd)
-    if ok {
-        return refresh_state(mut state, false)
-    }
-    state = refresh_state(mut state, true)
-    if state.installed && !state.loaded {
-        if show_reconnect_prompt() {
-            let (next, installed_ok) = run_install_flow(mut state)
-            state = next
-            if !installed_ok {
-                show_error("Could not reconnect the helper.")
-            }
-        }
+    if state.is_command_pending || state.is_installing || state.is_refreshing {
         return state
     }
-    let detail = if err.len() > 0 { err } else { "the helper rejected the request" }
-    show_error("Failed to set the LED mode: $detail")
+    let cmd = magsleep.core.LEDMode.socket_command(mode)
+    if !start_background_command(mut state, cmd, 1) {
+        show_error("Failed to set the LED mode: the helper request could not start")
+        return state
+    }
     state
 }
 
@@ -406,11 +667,11 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
     ServiceManagementRaw,
     SparkleRaw,
     std.mem.Arena,
-    std.sys.Host,
     WindowRaw,
     ViewRaw,
     ControlRaw,
     objc.Runtime,
+    BackgroundOps,
 } {
     if tag == 1 {
         return apply_led_mode(mut state, .Sleep)
@@ -442,16 +703,16 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
             show_error("Failed to toggle night schedule: helper is not running.")
             return state
         }
+        if state.is_command_pending || state.is_installing || state.is_refreshing {
+            return state
+        }
         let target = !state.night_schedule
         let cmd = if target { magsleep.core.CMD_NIGHT_SCHEDULE_ON } else { magsleep.core.CMD_NIGHT_SCHEDULE_OFF }
-        let (ok, err) = send_command(cmd)
-        if ok {
-            state.night_schedule = target
-            return refresh_state(mut state, false)
+        if !start_background_command(mut state, cmd, 2) {
+            show_error("Failed to toggle night schedule: the helper request could not start")
+            return state
         }
-        let detail = if err.len() > 0 { err } else { "no detail" }
-        show_error("Failed to toggle night schedule: $detail")
-        return refresh_state(mut state, true)
+        return state
     }
     if tag == 6 {
         if state.update_controller.some() {
@@ -463,22 +724,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         if !state.needs_upgrade || state.is_installing || state.waiting_for_daemon {
             return state
         }
-        let (next, ok) = run_install_flow(mut state)
-        state = next
-        if !ok {
-            if state.installed && !state.loaded {
-                if show_reinstall_prompt() {
-                    let (retry, retry_ok) = run_install_flow(mut state)
-                    state = retry
-                    if !retry_ok {
-                        show_error(failure_message(state, "Failed to reinstall helper."))
-                    }
-                }
-            } else {
-                show_error(failure_message(state, "Failed to update helper."))
-            }
-        }
-        return state
+        return start_install_operation(mut state, false, false, .Sleep)
     }
     if tag == 8 {
         let version = app_version()
@@ -496,15 +742,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         if !confirm_uninstall() {
             return state
         }
-        let (next, ok) = run_uninstall_flow(mut state)
-        state = next
-        if ok {
-            remove_preferences_domain()
-            terminate_app()
-        } else {
-            show_error(failure_message(state, "Failed to uninstall MagSleep"))
-        }
-        return state
+        return start_uninstall_operation(mut state)
     }
     if tag == 10 {
         let version = app_version()
@@ -515,14 +753,16 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         } else {
             "checking…"
         }
-        let body = "${ABOUT_BODY_PREFIX}${version}${ABOUT_HELPER_LABEL}${helper_status}\n\nMade with ♥️ by Abitbol"
+        let body = "${ABOUT_BODY_PREFIX}${version}${ABOUT_HELPER_LABEL}${helper_status}${ABOUT_BODY_SUFFIX}"
         let alert = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsalert()))
         AppKitRaw.alert_set_message(alert, nsstring_or_empty("MagSleep $version"))
         AppKitRaw.alert_set_info(alert, nsstring_or_empty(body))
         AppKitRaw.alert_set_style(alert, 1)
         let _ = AppKitRaw.alert_add_button(alert, nsstring_static("OK"))
         let _ = AppKitRaw.alert_add_button(alert, nsstring_static("Support me on Kofi ☕"))
-        if AppKitRaw.alert_run_modal(alert) == 1001 {
+        let about_response = AppKitRaw.alert_run_modal(alert)
+        FoundationRaw.release_obj(alert)
+        if about_response == 1001 {
             open_url(COFFEE_URL)
         }
         return state
@@ -538,70 +778,31 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
     state
 }
 
-pub fn setup_sparkle(mut state: AppContext) -> AppContext needs { FoundationRaw, AppObjCRaw, SparkleRaw, magsleep.core.PosixSys, std.mem.Arena } {
-    let framework_path = "${bundle_path()}/Contents/Frameworks/Sparkle.framework"
-    let path_ns = nsstring_or_empty(framework_path)
-    if !magsleep.core.path_exists(framework_path) {
-        return state
-    }
-    match FoundationRaw.bundle_with_path(FoundationRaw.nsbundle(), path_ns) {
-        .Some(bundle) => {
-            if FoundationRaw.bundle_load(bundle) != 0u8 {
-                match AppObjCRaw.objc_getClass(std.ffi.cstr_static("SPUStandardUpdaterController")) {
-                    .Some(cls) => {
-                        let allocated = FoundationRaw.alloc(cls)
-                        match SparkleRaw.controller_init(allocated, 1u8, .None, .None) {
-                            .Some(controller) => {
-                                state.update_controller = controller
-                                state.updates_available = true
-                                state.sparkle_loaded = true
-                            }
-                            .None => {}
-                        }
-                    }
-                    .None => {}
-                }
-            }
-        }
-        .None => {}
-    }
-    state
-}
-
-pub fn startup_checks(mut state: AppContext) -> AppContext needs {
+pub fn finish_startup_after_refresh(mut state: AppContext) -> AppContext needs {
     magsleep.core.PosixSys,
     AppKitRaw,
     ButtonRaw,
     FoundationRaw,
     std.mem.Arena,
-    std.sys.Host,
-    magsleep.core.SmcSys,
     ServiceManagementRaw,
     WindowRaw,
     ViewRaw,
     ControlRaw,
     objc.Runtime,
+    BackgroundOps,
 } {
-    if !magsleep.core.MagSafeLED.is_supported() {
-        show_alert("MagSleep", "This Mac does not expose a MagSafe LED that MagSleep can control.", true)
-        terminate_app()
-        return state
-    }
-    state = refresh_state(mut state, true)
     if !state.installed {
         return show_onboarding(mut state)
     }
     if state.needs_upgrade {
         if show_update_prompt() {
-            let (next, ok) = run_install_flow(mut state)
-            state = next
-            if !ok {
-                show_error(failure_message(state, "Failed to update helper."))
-            }
+            return start_install_operation(mut state, false, false, .Sleep)
         }
     }
     state.last_probe_ms = magsleep.core.now_monotonic_ms()
-    state.last_config_mtime = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH).map { move st => st.mtime.sec } ?? 0
+    let config_stat = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH)
+    state.last_config_mtime = config_stat.map { move st => st.mtime.sec } ?? 0
+    state.last_config_mtime_nsec = config_stat.map { move st => st.mtime.nsec } ?? 0
     if state.installed && !state.loaded && !state.is_installing && state.onboarding_window.is_none() {
         state.waiting_for_daemon = true
         state.recovery_started_ms = magsleep.core.now_monotonic_ms()
@@ -626,6 +827,97 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
     state
 }
 
+pub fn setup_sparkle(mut state: AppContext) -> AppContext needs { FoundationRaw, AppObjCRaw, SparkleRaw, magsleep.core.PosixSys, std.mem.Arena, std.sys.Env, std.sys.Fs } {
+    let framework_path = "${bundle_path()}/Contents/Frameworks/Sparkle.framework"
+    let path_ns = nsstring_or_empty(framework_path)
+    if !magsleep.core.path_exists(framework_path) {
+        return state
+    }
+    match FoundationRaw.bundle_with_path(FoundationRaw.nsbundle(), path_ns) {
+        .Some(bundle) => {
+            if FoundationRaw.bundle_load(bundle) != 0u8 {
+                match AppObjCRaw.objc_getClass(std.ffi.cstr_static("SPUStandardUpdaterController")) {
+                    .Some(cls) => {
+                        let allocated = FoundationRaw.alloc(cls)
+                        match SparkleRaw.controller_init(allocated, 1u8, .None, .None) {
+                            .Some(controller) => {
+                                state.update_controller = controller
+                                state.updates_available = true
+                            }
+                            .None => {
+                                log_app_event("Sparkle updater controller initialization failed")
+                            }
+                        }
+                    }
+                    .None => {
+                        log_app_event("Sparkle updater class was not found in the loaded framework")
+                    }
+                }
+            } else {
+                log_app_event("Sparkle framework failed to load")
+            }
+        }
+        .None => {
+            log_app_event("Sparkle framework bundle was not found")
+        }
+    }
+    state
+}
+
+pub fn startup_checks(mut state: AppContext) -> AppContext needs {
+    magsleep.core.PosixSys,
+    AppKitRaw,
+    ButtonRaw,
+    FoundationRaw,
+    std.mem.Arena,
+    magsleep.core.SmcSys,
+    ServiceManagementRaw,
+    WindowRaw,
+    ViewRaw,
+    ControlRaw,
+    objc.Runtime,
+    BackgroundOps,
+} {
+    if !magsleep.core.MagSafeLED.is_supported() {
+        show_alert("MagSleep", "This Mac does not expose a MagSafe LED that MagSleep can control.", true)
+        terminate_app()
+        return state
+    }
+    state.installed = helper_files_present()
+    state.launches_at_login = launch_at_login_enabled()
+    if state.installed {
+        match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
+            .Some(config) => {
+                state.mode = config.mode
+                state.enabled = config.enabled
+                state.night_schedule = config.night_schedule_enabled
+            }
+            .None => {}
+        }
+    }
+    if !state.installed {
+        state.enabled = false
+        state.mode = .Sleep
+        state.night_schedule = false
+        state = show_onboarding(mut state)
+        return state
+    }
+    state.pending_startup = true
+    state = start_background_refresh(mut state, true, false)
+    if !state.pending_startup {
+        return state
+    }
+    if !state.is_refreshing {
+        // Background dispatch unavailable (for example in tests); finish startup synchronously.
+        state.pending_startup = false
+        state = refresh_state(mut state, true)
+        state = finish_startup_after_refresh(mut state)
+        return state
+    }
+    state = apply_menu_state(mut state)
+    state
+}
+
 pub fn timer_tick(mut state: AppContext) -> AppContext needs {
     magsleep.core.PosixSys,
     AppKitRaw,
@@ -634,38 +926,39 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
     ServiceManagementRaw,
     SparkleRaw,
     std.mem.Arena,
-    std.sys.Host,
+    BackgroundOps,
 } {
     if state.waiting_for_daemon {
+        if state.is_refreshing {
+            return state
+        }
+        state = start_background_refresh(mut state, false, true)
+        if state.is_refreshing {
+            return state
+        }
         if magsleep.core.probe_default() {
             state.waiting_for_daemon = false
             state = refresh_state(mut state, true)
-            return state
-        }
-        let elapsed = magsleep.core.now_monotonic_ms() - state.recovery_started_ms
-        if elapsed >= 45_000 {
-            state.waiting_for_daemon = false
-            state = refresh_state(mut state, true)
-            if state.installed && !state.loaded {
-                if show_reinstall_prompt() {
-                    let (next, ok) = run_install_flow(mut state)
-                    state = next
-                    if !ok {
-                        show_error(failure_message(state, "Failed to reinstall helper."))
-                    }
-                }
-            }
         }
         return state
     }
+    if state.is_refreshing || state.is_command_pending || state.is_installing {
+        return state
+    }
     let now = magsleep.core.now_monotonic_ms()
-    let config_mtime = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH).map { move st => st.mtime.sec } ?? 0
+    let config_stat = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH)
+    let config_mtime = config_stat.map { move st => st.mtime.sec } ?? 0
+    let config_mtime_nsec = config_stat.map { move st => st.mtime.nsec } ?? 0
     let probe_due = state.last_probe_ms == 0 || now - state.last_probe_ms >= 15_000
-    let config_changed = config_mtime != state.last_config_mtime
+    let config_changed = config_mtime != state.last_config_mtime || config_mtime_nsec != state.last_config_mtime_nsec
     if probe_due || config_changed {
         state.last_probe_ms = now
         state.last_config_mtime = config_mtime
-        state = refresh_state_quiet(mut state)
+        state.last_config_mtime_nsec = config_mtime_nsec
+        state = start_background_refresh(mut state, !state.upgrade_known, false)
+        if !state.is_refreshing {
+            state = refresh_state_quiet(mut state)
+        }
     }
     state
 }

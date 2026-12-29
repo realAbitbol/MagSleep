@@ -92,13 +92,13 @@ pub fn send_with_timeouts(
         match read_step(fd, mut buffer) {
             .Moved(n) => {
                 data.push_bytes(buffer[0..n])
+                if data.len() > MAX_MESSAGE_BYTES * 2 {
+                    fail .DecodeFailed
+                }
                 let nl = std.bytes.find_byte(data.view_of(), 0, data.len(), '\n')
                 if nl < data.len() {
                     data.truncate(nl)
                     break
-                }
-                if data.len() > MAX_MESSAGE_BYTES * 2 {
-                    fail .DecodeFailed
                 }
             }
             .Retry => {}

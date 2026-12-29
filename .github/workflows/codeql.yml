@@ -12,20 +12,23 @@ on:
     - cron: '0 3 * * 1'
   workflow_dispatch:
 
-permissions:
-  security-events: write # upload the SARIF analysis results
-  contents: read
+permissions: {}
 
 jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF analysis results
     strategy:
       fail-fast: false
       matrix:
         language: ['actions', 'python']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Initialize CodeQL
         uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
@@ -34,3 +37,26 @@ jobs:
         uses: github/codeql-action/autobuild@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+
+  shellcheck:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate shell scripts
+        run: |
+          set -euo pipefail
+          for f in scripts/*.sh scripts/git-hooks/pre-commit; do
+            bash -n "$f"
+          done
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends shellcheck
+          fi
+          shellcheck -S warning \
+            scripts/*.sh \
+            scripts/git-hooks/pre-commit

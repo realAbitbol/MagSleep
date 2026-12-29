@@ -145,6 +145,47 @@ priv fn sst_process_one(mut server: SocketServer, fd: i32, timeout_ms: i64) need
     }
 }
 
+test "socket server daemon responder-none path responds and closes" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .None)
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let fd = sst_connect(path)
+        assert fd >= 0
+        sst_accept(mut server)
+        let srv_fd = sst_serverside_fd(server)
+        assert srv_fd >= 0
+        assert write_all_str(fd, "ping\n", 500)
+        let polled = poll_fd(srv_fd, POLLIN, 1000)
+        assert polled.ready
+        match server.on_readable(srv_fd, now_monotonic_ms()) {
+            .Some(incoming) => {
+                assert incoming.line == "ping"
+                assert server.client_count() == 0
+                server.respond_and_close(incoming.fd, "pong\n")
+                assert sst_read_line(fd, 1000) == .Some("pong")
+                assert sst_is_closed(fd, 1000)
+            }
+            .None => assert false,
+        }
+        close_raw(fd)
+    }
+}
+
+test "socket server refuses to replace a regular file" {
+    provide { PosixSys } {
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        assert write_file_text(path, "not a socket")
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_ping))
+        assert !server.start()
+        assert path_exists(path)
+        assert unlink_raw(path)
+    }
+}
+
 test "socket server serves one request per connection" {
     provide { PosixSys } {
         let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
@@ -303,6 +344,40 @@ test "socket server stop and start, and socket file rebind" {
         sst_process_one(mut server, third_srv, 1000)
         assert sst_read_line(third, 1000) == .Some("got:after")
         close_raw(third)
+    }
+}
+
+test "socket server rejects unauthorized peers before they occupy a slot" {
+    provide { PosixSys } {
+        let uid = getuid_value()
+        if uid == 0 {
+            // Root peers are always authorized, so rejection cannot be exercised.
+            return
+        }
+        let path = "/tmp/mgs-ss-${generate_request_id()}.sock"
+        let server = SocketServer.new(path.clone(), 10_000, .Some(sst_respond_ping))
+        assert server.start()
+        defer {
+            server.stop()
+        }
+        let denied = sst_connect(path)
+        assert denied >= 0
+        server.accept_pending_for(now_monotonic_ms(), .None)
+        assert server.client_count() == 0
+        assert sst_is_closed(denied, 1000)
+        close_raw(denied)
+
+        let allowed = sst_connect(path)
+        assert allowed >= 0
+        server.accept_pending_for(now_monotonic_ms(), .Some(uid))
+        assert server.client_count() == 1
+        let denied_second = sst_connect(path)
+        assert denied_second >= 0
+        server.accept_pending_for(now_monotonic_ms(), .None)
+        assert server.client_count() == 1
+        assert sst_is_closed(denied_second, 1000)
+        close_raw(denied_second)
+        close_raw(allowed)
     }
 }
 

@@ -65,6 +65,81 @@ priv fn find_from(text: str, needle: str, from: u64) -> Option<u64> {
     }
 }
 
+// Skips whitespace and XML comments / processing instructions. CDATA is left
+// for callers that treat it as content.
+priv fn skip_leading_misc(text: str, at: u64) -> Option<u64> {
+    let i = skip_space(text, at)
+    loop {
+        if starts_at(text, i, "<!--") {
+            let end = find_from(text, "-->", i + 4) ?? return .None
+            i = skip_space(text, end + 3)
+            continue
+        }
+        if starts_at(text, i, "<?") {
+            let end = find_from(text, "?>", i + 2) ?? return .None
+            i = skip_space(text, end + 2)
+            continue
+        }
+        break
+    }
+    .Some(i)
+}
+
+priv fn skip_cdata(text: str, at: u64) -> Option<u64> {
+    let end = find_from(text, "]]>", at + 9) ?? return .None
+    .Some(end + 3)
+}
+
+priv fn skip_special(text: str, at: u64) -> Option<u64> {
+    if starts_at(text, at, "<!--") {
+        let end = find_from(text, "-->", at + 4) ?? return .None
+        return .Some(end + 3)
+    }
+    if starts_at(text, at, "<![CDATA[") {
+        return skip_cdata(text, at)
+    }
+    if starts_at(text, at, "<?") {
+        let end = find_from(text, "?>", at + 2) ?? return .None
+        return .Some(end + 2)
+    }
+    .None
+}
+
+// Finds the first `<dict>` token at or after the prolog, skipping comments,
+// processing instructions and the DOCTYPE declaration.
+priv fn find_root_dict(text: str) -> Option<u64> {
+    let pos: u64 = 0
+    loop {
+        let start = skip_leading_misc(text, pos) ?? return .None
+        if start >= text.len() {
+            return .None
+        }
+        if starts_at(text, start, "<dict>") {
+            return .Some(start)
+        }
+        if starts_at(text, start, "<![CDATA[") {
+            pos = skip_special(text, start) ?? return .None
+            continue
+        }
+        if text.byte(start) != '<' {
+            match find_from(text, "<", start) {
+                .Some(next) => {
+                    pos = next
+                    continue
+                }
+                .None => return .None,
+            }
+        }
+        if starts_at(text, start, "<!") {
+            let end = find_from(text, ">", start + 2) ?? return .None
+            pos = end + 1
+            continue
+        }
+        let (tag_end, _closing, _self) = scan_tag(text, start) ?? return .None
+        pos = tag_end
+    }
+}
+
 // Scans one `<...>` markup token at `at` (must point at '<').
 // Returns (token_end_after_gt, closing, self_closing).
 priv fn scan_tag(text: str, at: u64) -> Option<(u64, bool, bool)> {
@@ -79,7 +154,13 @@ priv fn scan_tag(text: str, at: u64) -> Option<(u64, bool, bool)> {
 
 // Skips a complete plist XML value starting at its opening '<'.
 priv fn skip_value(text: str, at: u64) -> Option<u64> {
-    let start = skip_space(text, at)
+    let start = skip_leading_misc(text, at) ?? return .None
+    if start >= text.len() {
+        return .None
+    }
+    if starts_at(text, start, "<![CDATA[") {
+        return skip_cdata(text, start)
+    }
     let (first_end, first_close, first_self) = scan_tag(text, start) ?? return .None
     if first_close {
         return .None
@@ -102,11 +183,16 @@ priv fn skip_value(text: str, at: u64) -> Option<u64> {
                 .None => return .None,
             }
         }
-        let (tag_end, closing, self_closing) = scan_tag(text, pos) ?? return .None
-        if pos + 1 < text.len() && (text.byte(pos + 1) == '?' || text.byte(pos + 1) == '!') {
-            pos = tag_end
+        if starts_at(text, pos, "<!--") || starts_at(text, pos, "<![CDATA[") || starts_at(text, pos, "<?") {
+            pos = skip_special(text, pos) ?? return .None
             continue
         }
+        if pos + 1 < text.len() && text.byte(pos + 1) == '!' {
+            let end = find_from(text, ">", pos + 2) ?? return .None
+            pos = end + 1
+            continue
+        }
+        let (tag_end, closing, self_closing) = scan_tag(text, pos) ?? return .None
         if closing {
             if depth == 0 {
                 return .None
@@ -123,7 +209,7 @@ priv fn skip_value(text: str, at: u64) -> Option<u64> {
 }
 
 priv fn read_key(text: str, at: u64) -> Option<(str, u64)> {
-    let start = skip_space(text, at)
+    let start = skip_leading_misc(text, at) ?? return .None
     if !starts_at(text, start, "<key>") {
         return .None
     }
@@ -134,7 +220,7 @@ priv fn read_key(text: str, at: u64) -> Option<(str, u64)> {
 }
 
 priv fn read_string_value(text: str, at: u64) -> Option<(str, u64)> {
-    let start = skip_space(text, at)
+    let start = skip_leading_misc(text, at) ?? return .None
     if !starts_at(text, start, "<string>") {
         return .None
     }
@@ -144,26 +230,55 @@ priv fn read_string_value(text: str, at: u64) -> Option<(str, u64)> {
     .Some((value, close + 9))
 }
 
-priv fn read_bool_value(text: str, at: u64) -> Option<(bool, u64)> {
-    let start = skip_space(text, at)
-    if starts_at(text, start, "<true/>") {
-        return .Some((true, start + 7))
+// Matches an empty element tag such as `<true/>` or `<true />`, returning the
+// offset just past its closing '>'.
+priv fn empty_bool_tag(text: str, start: u64, name: str) -> Option<u64> {
+    let name_at = start + 1
+    if !starts_at(text, name_at, name) {
+        return .None
     }
-    if starts_at(text, start, "<false/>") {
-        return .Some((false, start + 8))
+    let after = name_at + name.len()
+    if after >= text.len() {
+        return .None
+    }
+    let next_c = text.byte(after)
+    if next_c != '/' && !is_space(next_c) {
+        return .None
+    }
+    let end = find_from(text, ">", after) ?? return .None
+    if end <= after || text.byte(end - 1) != '/' {
+        return .None
+    }
+    for i in after..(end - 1) {
+        if !is_space(text.byte(i)) {
+            return .None
+        }
+    }
+    .Some(end + 1)
+}
+
+priv fn read_bool_value(text: str, at: u64) -> Option<(bool, u64)> {
+    let start = skip_leading_misc(text, at) ?? return .None
+    match empty_bool_tag(text, start, "true") {
+        .Some(next) => return .Some((true, next))
+        .None => {}
+    }
+    match empty_bool_tag(text, start, "false") {
+        .Some(next) => return .Some((false, next))
+        .None => {}
     }
     .None
 }
 
 pub fn decode_config(text: str) -> Option<DaemonConfig> {
-    let dict_at = find_from(text, "<dict>", 0) ?? return .None
+    let dict_at = find_root_dict(text) ?? return .None
     let pos = dict_at + 6
     let mode: Option<OperationMode> = .None
     let enabled: Option<bool> = .None
     let night: Option<bool> = .None
 
     loop {
-        pos = skip_space(text, pos)
+        pos = skip_leading_misc(text, pos) ?? return .None
         if pos >= text.len() {
             return .None
         }
@@ -307,18 +422,34 @@ priv fn ensure_parent_dir(path: str) -> bool needs { PosixSys } {
     }
 }
 
+priv fn hex_lower_bytes(bytes: [u8]) -> str {
+    let out = std.text.Builder.with_capacity(bytes.len() * 2)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        out.push_byte(HEX_LOWER.byte((b >> 4).to_u64()))
+        out.push_byte(HEX_LOWER.byte((b & 0x0f).to_u64()))
+    }
+    out.finish()
+}
+
+priv fn unique_temp_path(path: str) -> str needs { PosixSys } {
+    let suffix = hex_lower_bytes(random_bytes_16())
+    "${path}.tmp.${suffix}"
+}
+
 pub fn ConfigStore.save(path: str, config: DaemonConfig) -> bool needs { PosixSys } {
     if !ensure_parent_dir(path) {
         return false
     }
     let payload = encode_config(config)
-    let tmp_path = "${path}.tmp"
-    let flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC
-    let fd = open_file(tmp_path, flags, 0o600) ?? return false
+    let tmp_path = unique_temp_path(path)
+    let flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC
+    let fd = open_file(tmp_path, flags, 0o644) ?? return false
     let ok_mode = fchmod_raw(fd, 0o644)
     let ok_write = ok_mode && write_all_str(fd, payload, 1000)
+    let ok_sync = ok_write && fsync_raw(fd)
     close_raw(fd)
-    if !ok_write {
+    if !ok_sync {
         let _ = unlink_raw(tmp_path)
         return false
     }
@@ -326,7 +457,6 @@ pub fn ConfigStore.save(path: str, config: DaemonConfig) -> bool needs { PosixSy
         let _ = unlink_raw(tmp_path)
         return false
     }
-    let _ = chmod_path(path, 0o644)
     true
 }
 

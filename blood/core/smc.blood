@@ -43,8 +43,9 @@ pub fn SMCError.description(err: SMCError) -> str {
 }
 
 // Kernel-layout mirrors. AppleSMC reads SMCParamStruct via
-// IOConnectCallStructMethod; the offsets pinned by tests are:
-// key 0, keyInfo 28, result 40, status 41, data8 42, data32 44, bytes 48.
+// IOConnectCallStructMethod; the intended layout is key 0, keyInfo 28,
+// result 40, status 41, data8 42, data32 44, bytes 48, total size 80.
+// Tests pin the size/alignment; keep this definition in sync with the ABI.
 @derive(Copy)
 @repr(C)
 pub struct SMCVersion {
@@ -266,19 +267,29 @@ pub fn MagSafeLED.set_using(mut connection: SMCConnection, color: MagSafeColor) 
     connection.write_byte(SMC_MAGSAFE_KEY, color.raw_value())?
 }
 
-pub fn MagSafeLED.is_supported() -> bool needs { SmcSys } {
-    let opened = try {
-        let conn = SMCConnection.open()?
-        let ok = try {
-            let _info = conn.key_info(SMC_MAGSAFE_KEY)?
-            true
-        } catch {
-            e => false
-        }
+priv fn probe_magsafe_key_support() -> bool needs { SmcSys } fails { SMCError } {
+    let conn = SMCConnection.open()?
+    let supported = try {
+        let _info = conn.key_info(SMC_MAGSAFE_KEY)?
+        true
+    } catch { e => {
         conn.close()
-        ok
-    } catch {
-        e => false
-    }
-    opened
+        fail e
+    } }
+    conn.close()
+    supported
+}
+
+pub fn MagSafeLED.is_supported() -> bool needs { SmcSys } {
+    try {
+        probe_magsafe_key_support()?
+    } catch { e => {
+        match e {
+            .ServiceNotFound => false,
+            .UnexpectedLayout(_) => false,
+            .SmcResult(0x84) => false,
+            .InvalidKey(_) => false,
+            _ => true,
+        }
+    } }
 }

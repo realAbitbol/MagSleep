@@ -5,8 +5,8 @@
 
 ## Context
 
-MagSleep ships an app and a privileged LaunchDaemon (`com.magsleep.helper`) built from an open-source
-SwiftPM package by maintainers without a paid Apple Developer Program membership. Distributing a
+MagSleep ships an app and a privileged LaunchDaemon (`com.magsleep.helper`) built from the open-source
+Blood workspace by maintainers without a paid Apple Developer Program membership. Distributing a
 Developer ID-signed and notarized app is not available in that setup.
 
 Every build is instead ad-hoc signed (`codesign --force --sign -`): the app bundle, its embedded
@@ -32,9 +32,12 @@ Developer ID or notarization is available:
   (DMG, ZIP, SBOM), and published with a Sparkle EdDSA-signed appcast. The
   `SPARKLE_EDDSA_KEY`/`VIRUSTOTAL_API_KEY` secrets are scoped to the jobs/steps that use them, and
   credential-free checkouts keep a default-deny token surface.
-- The install-time integrity check verifies the enclosing bundle's seal and the bundled helper's
-  cdhash pin (`helper-cdhash.txt`). Both the pin and the check are fail-closed: a missing, empty, or
-  malformed pin refuses the build/install instead of silently skipping verification.
+- The install-time integrity check verifies the enclosing bundle's seal, the bundled helper's
+  cdhash pin (`helper-cdhash.txt`), and the LaunchDaemon plist SHA-256 pin
+  (`helper-plist-sha256.txt`). Both pins and the check are fail-closed: a missing, empty, or
+  malformed pin refuses the build/install instead of silently skipping verification. The installer
+  runs with a sanitized environment, copies verified files to a root-owned staging directory,
+  re-signs at the final path, and rolls back on bootstrap failure.
 - README documents the Gatekeeper/quarantine workarounds (right-click Open, Open Anyway, or
   `xattr -d com.apple.quarantine`), and `make doctor` reports quarantine/provenance xattrs and
   codesign verification so support can diagnose a blocked or rejected build without guesswork.
@@ -48,20 +51,27 @@ Developer ID or notarization is available:
   cdhash, which changes on every build. Accessibility-based features (e.g. the removed Notification
   Blink) cannot keep a grant across updates, and any future feature depending on a trusted identity
   will need Developer ID signing rather than a workaround.
-- **Install-time pin is self-referential:** `helper-cdhash.txt` lives inside the same bundle it
-  validates. The check catches partial tampering (a swapped binary with a stale pin) but not a
-  wholesale replacement of the bundle (replacement binary + refreshed pin + re-signed ad-hoc).
-  Writing to `/Applications` and completing an admin-prompted install already require root, so this
-  is defence-in-depth against a mis-shipped bundle, not a privilege boundary. A real boundary needs a
-  Developer ID signature with a pinned team identifier or a trust anchor stored outside the bundle
-  (root-owned config dir). SECURITY.md states this limit explicitly.
+- **Install-time pin is self-referential:** `helper-cdhash.txt` and
+  `helper-plist-sha256.txt` live inside the same bundle they validate, and the root script itself is
+  read from that bundle. The checks catch partial tampering and the verify-then-copy TOCTOU window,
+  but not a wholesale replacement of the bundle (replacement binary + refreshed pins + re-signed
+  ad-hoc). `/Applications` is normally writable by members of the admin group, not only root, so a
+  local console-admin attacker can still replace the bundle before an admin-prompted install. The
+  design is defence-in-depth against a mis-shipped bundle, not a privilege boundary against someone
+  who already controls the console/admin account. A real boundary needs a Developer ID signature
+  with a pinned team identifier and a privileged install path such as `SMJobBless` or a root-owned
+  bootstrap. SECURITY.md states this limit explicitly.
 - **Update trust rests on one EdDSA key:** if `SPARKLE_EDDSA_KEY` leaks, an attacker can sign an
   update every installed MagSleep accepts; the remedy is rotating the key and shipping a new
   public key in a release. Key verification in CI, step-scoped secrets, and never writing the key to
-  disk (`--ed-key-file -`) mitigate this.
+  disk (`--ed-key-file -`) mitigate this. Repository protection of `v*` tags and `master` is
+  required so arbitrary tag code cannot reach secret-bearing steps; the workflow gate verifies tag
+  ancestry and sensitive-path equality with `master`, and feed repair verifies build attestations.
 - **Release provenance:** because an ad-hoc signature cannot prove who built the app, published
-  artifacts are anchored by GitHub Actions builds, reproducible `.app` payload verification, and
-  Sigstore attestations (`gh attestation verify ... --owner realAbitbol`).
+  artifacts are anchored by GitHub Actions builds, pinned Blood toolchain/installer checksums,
+  reproducible `.app` payload verification, and Sigstore attestations (`gh attestation verify ...
+  --owner realAbitbol`); tag-triggered jobs fail closed if tag ancestry or sensitive paths do not
+  match protected `master`.
 
 ## What a Developer ID would unlock
 

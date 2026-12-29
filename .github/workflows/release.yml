@@ -12,6 +12,15 @@
 # The workflow does everything else. The local `make release` never builds or
 # publishes — a locally built DMG can never reach users.
 #
+# Security model / configured repository settings (outside YAML):
+#   - Repository rulesets protect `master` and `v*` tags against deletion and
+#     force-push; only maintainers can create release tags.
+#   - Secret-bearing jobs (scan, sign, repair-sign) use the `release`
+#     environment with required reviewer realAbitbol; preflight has no secrets.
+#   - The gate trusts master's copy of `.github/workflows/`, `scripts/`, and
+#     `packaging/`, and verifies tag ancestry/sensitive-path equality before
+#     any secret-bearing job runs.
+#
 # Job layout (least privilege; no secret or write-scoped token ever reaches
 # build/test code):
 #   gate          — validate tag + decide build / skip / repair (contents: read)
@@ -60,6 +69,46 @@ jobs:
       repair: ${{ steps.gate.outputs.repair }}
       version: ${{ steps.version.outputs.version }}
     steps:
+      # Checkout is read-only; the tag-trust verification below must pass
+      # before the gate can ever emit proceed=true/repair=true, so no
+      # secret-bearing or write-scoped job runs from an unverified tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A tag is not trusted merely because it exists: it must point at a
+      # commit reachable from master, and the sensitive files that later jobs
+      # execute with secrets (workflows, scripts, packaging) must match the
+      # current master version exactly. Any mismatch fails closed.
+      - name: Verify tag is reachable from master and sensitive paths match master
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if git fetch --no-tags origin "+refs/heads/master:refs/remotes/origin/master"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "error: could not fetch origin/master to verify tag trust" >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "error: tag commit $(git rev-parse HEAD) is not reachable from origin/master" >&2
+            exit 1
+          fi
+          if ! git diff --quiet HEAD origin/master -- \
+              .github/workflows/release.yml \
+              .github/workflows/codeql.yml \
+              scripts \
+              packaging; then
+            echo "error: release-sensitive paths at the tag differ from origin/master" >&2
+            git diff --stat HEAD origin/master -- .github/workflows/release.yml .github/workflows/codeql.yml scripts packaging >&2 || true
+            exit 1
+          fi
+          echo "tag $(git rev-parse --short HEAD) is on master and sensitive paths match origin/master"
+
       - name: Resolve version from tag
         id: version
         env:
@@ -122,11 +171,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Gate already verified that this tag's scripts/ and packaging/ match
+      # origin/master. Preflight validates public release metadata without any
+      # secret so the arm64 build can proceed while environment approvals wait.
       - name: Validate fresh-release prerequisites
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.gate.outputs.version }}
-          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
         run: |
           set -euo pipefail
           NOTES="$(awk -v hdr="## [$VERSION]" '
@@ -146,11 +197,6 @@ jobs:
             echo "error: packaging/Info.plist is missing the MAGSLEEP_BUILD placeholder" >&2
             exit 1
           }
-          if [ -z "${SPARKLE_EDDSA_KEY:-}" ]; then
-            echo "error: SPARKLE_EDDSA_KEY secret is not set" >&2
-            exit 1
-          fi
-          python3 scripts/verify-sparkle-key.py packaging/Info.plist
           APPCAST_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/magsleep-appcast.XXXXXX")"
           trap 'rm -f "$APPCAST_FILE"' EXIT
           gh api -H "Accept: application/vnd.github.raw" \
@@ -196,22 +242,65 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Deterministic toolchain install: the installer script is pinned to an
+      # immutable commit AND its SHA-256, the release archive is pinned by
+      # SHA-256, and the installer re-verifies SHA256SUMS.txt before extracting.
       - name: Install Blood 0.0.25
+        env:
+          BLOOD_VERSION: "0.0.25"
+          BLOOD_ARCHIVE_NAME: blood-0.0.25-macos-arm64.tar.gz
+          BLOOD_ARCHIVE_SHA256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+          BLOOD_INSTALLER_COMMIT: 427981f4d5a53da52eaa1f70b75170bd23c2de46
+          BLOOD_INSTALLER_SHA256: 274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if curl -fsSL --retry 5 --retry-delay 2 https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "error: Blood install failed after 3 attempts" >&2
+          TMP="$(mktemp -d "${RUNNER_TEMP:-/tmp}/magsleep-blood.XXXXXX")"
+          trap 'rm -rf "$TMP"' EXIT
+          ARCHIVE="$TMP/$BLOOD_ARCHIVE_NAME"
+          SUMS="$TMP/SHA256SUMS.txt"
+          INSTALLER="$TMP/install.sh"
+
+          fetch() {
+            local url="$1" out="$2" attempt
+            for attempt in 1 2 3; do
+              if curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 20 "$url" -o "$out"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "error: failed to fetch $url after 3 attempts" >&2
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          check_sha256() {
+            local expected="$1" file="$2" actual
+            actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+            if [ "$actual" != "$expected" ]; then
+              echo "error: SHA-256 mismatch for $(basename "$file") (got $actual, expected $expected)" >&2
               exit 1
             fi
-            sleep 5
-          done
+          }
+
+          fetch "https://raw.githubusercontent.com/anomalyco/blood/${BLOOD_INSTALLER_COMMIT}/tools/install/install.sh" "$INSTALLER"
+          fetch "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/${BLOOD_ARCHIVE_NAME}" "$ARCHIVE"
+          fetch "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/SHA256SUMS.txt" "$SUMS"
+          check_sha256 "$BLOOD_INSTALLER_SHA256" "$INSTALLER"
+          check_sha256 "$BLOOD_ARCHIVE_SHA256" "$ARCHIVE"
+          if ! grep -Fxq "${BLOOD_ARCHIVE_SHA256}  ${BLOOD_ARCHIVE_NAME}" "$SUMS"; then
+            echo "error: pinned Blood archive checksum is not present in SHA256SUMS.txt" >&2
+            exit 1
+          fi
+          sh "$INSTALLER" --version "$BLOOD_VERSION" --archive "$ARCHIVE" --checksums "$SUMS"
+
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.blood/bin:$PATH"
-          blood --version | grep -q '0\.0\.25'
+          BLOOD_VERSION_OUTPUT="$(blood --version 2>&1)"
+          printf '%s\n' "$BLOOD_VERSION_OUTPUT"
+          if ! [[ "$BLOOD_VERSION_OUTPUT" =~ ^blood[[:space:]]0\.0\.25([[:space:]]|$) ]]; then
+            echo "error: expected Blood 0.0.25 exactly, got: $BLOOD_VERSION_OUTPUT" >&2
+            exit 1
+          fi
 
       - name: Show Blood toolchain
         run: |
@@ -229,9 +318,11 @@ jobs:
         if: failure()
         run: |
           if [ -f "$RUNNER_TEMP/blood-test.log" ]; then
-            tail -n 20 "$RUNNER_TEMP/blood-test.log" | while IFS= read -r line; do
-              echo "::error title=blood test::$line"
-            done
+            while IFS= read -r line || [ -n "$line" ]; do
+              line="${line//%/%25}"
+              line="${line//$'\r'/%0D}"
+              printf '::error title=blood test::%s\n' "$line"
+            done < <(tail -n 20 "$RUNNER_TEMP/blood-test.log")
           fi
 
       - name: Upload Blood test log
@@ -379,6 +470,7 @@ jobs:
     needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: macos-26-intel
+    environment: release
     permissions:
       contents: read
     outputs:
@@ -479,6 +571,7 @@ jobs:
     needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
     runs-on: macos-26-intel
+    environment: release
     permissions:
       contents: read # no write token in the signing job
     steps:
@@ -496,12 +589,16 @@ jobs:
       - name: Fetch Sparkle generate_appcast (no secrets)
         run: scripts/fetch-sparkle.sh
 
+      - name: Verify Sparkle signing key matches Info.plist
+        env:
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+        run: python3 scripts/verify-sparkle-key.py packaging/Info.plist
+
       # Sign the appcast with the SPARKLE_EDDSA_KEY secret (piped via
       # --ed-key-file - so the key never lands in a file or the process list),
       # seeded from the committed appcast so prior entries are kept. Shared
       # signing logic + guards (URL rewrite, EdDSA-signature assertion) live
-      # in scripts/sign-appcast.sh. Only this step (and the preflight key
-      # validation) sees the key.
+      # in scripts/sign-appcast.sh. Only this protected job sees the key.
       - name: Sign Sparkle appcast
         env:
           SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
@@ -532,9 +629,11 @@ jobs:
               in_section
           ' CHANGELOG.md > "$STAGE/MagSleep-$VERSION.md"
           if ! ./scripts/sign-appcast.sh "$VERSION" "$STAGE" > "$RUNNER_TEMP/sign.log" 2>&1; then
-            tail -n 30 "$RUNNER_TEMP/sign.log" | while IFS= read -r line; do
-              echo "::error title=sign-appcast::$line"
-            done
+            while IFS= read -r line || [ -n "$line" ]; do
+              line="${line//%/%25}"
+              line="${line//$'\r'/%0D}"
+              printf '::error title=sign-appcast::%s\n' "$line"
+            done < <(tail -n 30 "$RUNNER_TEMP/sign.log")
             exit 1
           fi
           cat "$RUNNER_TEMP/sign.log"
@@ -741,8 +840,10 @@ jobs:
     needs: [gate, repair-tools]
     if: needs.gate.outputs.repair == 'true'
     runs-on: macos-26-intel
+    environment: release
     permissions:
       contents: read
+      attestations: read # verify the published ZIP's build provenance before signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -764,6 +865,16 @@ jobs:
           mkdir -p "$REPAIR"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern "MagSleep-$VERSION.zip" --dir "$REPAIR" >/dev/null
+          # Fail closed unless the downloaded ZIP carries a valid Sigstore
+          # build attestation created by this repo's release workflow for this
+          # exact tag commit. A tampered/replaced release asset must never be
+          # signed into the Sparkle feed.
+          gh attestation verify "$REPAIR/MagSleep-$VERSION.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$TAG" \
+            --source-digest "$(git rev-parse HEAD)" \
+            --deny-self-hosted-runners
           awk -v hdr="## [$VERSION]" '
               index($0, hdr) == 1 { in_section = 1; next }
               in_section && substr($0, 1, 3) == "## " { exit }
@@ -779,6 +890,11 @@ jobs:
             echo "error: could not read master's appcast/appcast.xml" >&2
             exit 1
           fi
+      - name: Verify Sparkle signing key matches Info.plist
+        env:
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+        run: python3 scripts/verify-sparkle-key.py packaging/Info.plist
+
       - name: Sign repaired appcast
         env:
           SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}

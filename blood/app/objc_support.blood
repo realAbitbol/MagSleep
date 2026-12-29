@@ -17,6 +17,8 @@ pub fn ObjH.some(o: ObjH) -> bool { o.raw != 0 }
 
 pub extern service AppObjCRaw {
     fn objc_getClass(name: std.ffi.CStr) -> Option<ObjH> = "objc_getClass";
+    fn objc_retain(obj: ObjH) -> ObjH = "objc_retain";
+    fn objc_release(obj: ObjH) = "objc_release";
     fn getpid() -> i32 = "getpid";
 }
 
@@ -24,6 +26,7 @@ priv extern service FoundationRaw {
     @objc_class("NSObject") fn nsobject() -> ObjH
     @objc("alloc") fn alloc(cls: ObjH) -> ObjH
     @objc("init") fn init(obj: ObjH) -> ObjH
+    @objc("release") fn release_obj(obj: ObjH)
 
     @objc_class("NSString") fn nsstring() -> ObjH
     @objc("stringWithUTF8String:") fn string_with_utf8(cls: ObjH, s: std.ffi.CStr) -> ObjH
@@ -133,6 +136,8 @@ pub extern service CommandRaw {
     @objc("directParameter") fn direct_parameter(obj: ObjH) -> Option<ObjH>
     @objc("setScriptErrorNumber:") fn set_script_error_number(obj: ObjH, number: i64)
     @objc("setScriptErrorString:") fn set_script_error_string(obj: ObjH, message: ObjH)
+    @objc("suspendExecution") fn suspend_execution(obj: ObjH)
+    @objc("resumeExecutionWithResult:") fn resume_execution_result(obj: ObjH, result: Option<ObjH>)
 }
 
 pub extern service ButtonRaw {
@@ -154,14 +159,17 @@ priv extern service ServiceManagementRaw {
 }
 
 priv extern service SparkleRaw {
-    @objc_class("SPUStandardUpdaterController") fn controller_class() -> ObjH
     @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn controller_init(obj: ObjH, starting: u8, updater_delegate: Option<ObjH>, user_driver_delegate: Option<ObjH>) -> Option<ObjH>
     @objc("checkForUpdates:") fn check_for_updates(obj: ObjH, sender: Option<ObjH>)
 }
 
 priv extern service DispatchRaw {
     fn dispatch_get_global_queue(identifier: i64, flags: u64) -> std.ffi.Ptr<u8> = "dispatch_get_global_queue";
-    fn dispatch_async_f(queue: std.ffi.Ptr<u8>, ctx: std.ffi.Ptr<u8>, work: std.ffi.Ptr<u8>) = "dispatch_async_f";
+    fn dispatch_async_f(
+        queue: std.ffi.Ptr<u8>,
+        ctx: std.ffi.Ptr<u8>,
+        work: std.ffi.CFn<fn(std.ffi.Ptr<u8>) -> ()>,
+    ) = "dispatch_async_f";
 }
 
 
@@ -247,14 +255,14 @@ pub fn nsstring(text: str) -> Result<ObjH, std.Malformed> needs { FoundationRaw,
 pub fn nsstring_or_empty(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     match nsstring(text) {
         .Ok(s) => s
-        .Err(_) => FoundationRaw.nsstring()
+        .Err(_) => FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), std.ffi.cstr_static(""))
     }
 }
 
 pub fn nsstring_static(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     match nsstring(text) {
         .Ok(s) => s
-        .Err(_) => FoundationRaw.nsstring()
+        .Err(_) => FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), std.ffi.cstr_static(""))
     }
 }
 
@@ -337,6 +345,7 @@ pub fn show_alert(message: str, info: str, warning: bool) needs { AppKitRaw, Fou
     AppKitRaw.alert_set_style(alert, if warning { 0 } else { 1 })
     let _ = AppKitRaw.alert_add_button(alert, nsstring_static("OK"))
     let _ = AppKitRaw.alert_run_modal(alert)
+    FoundationRaw.release_obj(alert)
 }
 
 pub fn confirm_alert(message: str, info: str, accept: str, decline: str) -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
@@ -346,7 +355,9 @@ pub fn confirm_alert(message: str, info: str, accept: str, decline: str) -> bool
     AppKitRaw.alert_set_style(alert, 0)
     let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(accept))
     let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(decline))
-    AppKitRaw.alert_run_modal(alert) == 1000
+    let accepted = AppKitRaw.alert_run_modal(alert) == 1000
+    FoundationRaw.release_obj(alert)
+    accepted
 }
 
 pub fn open_url(url: str) needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
@@ -400,11 +411,32 @@ pub fn app_version() -> str needs { FoundationRaw, std.mem.Arena } {
     "0.0.0"
 }
 
-pub fn run_applescript(command: str, args: Vec<str>) -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys } {
-    let result = magsleep.core.run_bounded_process(command, args, 180.0)
+pub fn run_applescript(command: str, args: Vec<str>) -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, std.sys.Process } {
+    // Launch osascript itself from a clean environment too: the outer /bin/sh
+    // used by `do shell script` must not inherit attacker-controlled BASH_ENV,
+    // ENV, PATH or DYLD-related variables before the inner env -i runs.
+    let wrapped = Vec.new()
+    wrapped.push("-i")
+    wrapped.push("PATH=/usr/bin:/bin:/usr/sbin:/sbin")
+    wrapped.push("LANG=C")
+    wrapped.push(command.clone())
+    for arg in args {
+        wrapped.push(arg.clone())
+    }
+    let result = magsleep.core.run_bounded_process("/usr/bin/env", wrapped, 180.0)
     let ok = result.termination_status == 0 && !result.timed_out
-    let detail = if result.timed_out { "osascript timed out" } else { std.bytes.to_str(result.stderr.view_of()) ?? "" }
-    (ok, detail.trim())
+    let detail = if result.timed_out {
+        "osascript timed out"
+    } else {
+        std.bytes.to_str(result.stderr.view_of()) ?? ""
+    }
+    let trimmed = detail.trim()
+    let tail = if trimmed.len() > 1024 {
+        trimmed[trimmed.len() - 1024..].clone()
+    } else {
+        trimmed.clone()
+    }
+    (ok, tail)
 }
 
 pub fn quote_shell(part: str) -> str {
@@ -415,12 +447,12 @@ pub fn quote_applescript(text: str) -> str {
     text.replace("\\", "\\\\").replace("\"", "\\\"")
 }
 
-pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> (bool, str) needs { std.sys.Host, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw } {
+pub fn run_privileged_script(script_name: str, extra_args: Vec<str>) -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, std.sys.Process } {
     let script_path = "${bundle_resource_path()}/$script_name"
     if !magsleep.core.path_exists(script_path) {
         return (false, "helper script missing from app bundle")
     }
-    let shell = "/bin/bash ${quote_shell(script_path)}"
+    let shell = "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root LANG=C /bin/bash --noprofile --norc ${quote_shell(script_path)}"
     for arg in extra_args {
         shell.push(" ")
         shell.push(quote_shell(arg))
