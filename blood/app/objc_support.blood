@@ -71,6 +71,10 @@ priv extern service FoundationRaw {
     @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
     @objc("removePersistentDomainForName:") fn defaults_remove_domain(obj: ObjH, domain: ObjH)
     fn ns_user_name() -> ObjH = "NSUserName";
+
+    @objc_class("NSRunLoop") fn nsrunloop() -> ObjH
+    @objc("currentRunLoop") fn current_run_loop(cls: ObjH) -> ObjH
+    @objc("addTimer:forMode:") fn runloop_add_timer(obj: ObjH, timer: ObjH, mode: ObjH)
 }
 
 priv extern service AppKitRaw {
@@ -128,7 +132,7 @@ priv extern service AppKitRaw {
     @objc("iconForFile:") fn workspace_icon_for_file(obj: ObjH, path: ObjH) -> ObjH
 
     @objc_class("NSTimer") fn nstimer() -> ObjH
-    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer_scheduled(cls: ObjH, interval: f64, target: ObjH, sel: objc.ObjcSel, info: ObjH, repeats: u8) -> ObjH
+    @objc("timerWithTimeInterval:target:selector:userInfo:repeats:") fn timer_with_interval(cls: ObjH, interval: f64, target: ObjH, sel: objc.ObjcSel, info: ObjH, repeats: u8) -> ObjH
     @objc("invalidate") fn timer_invalidate(obj: ObjH)
 }
 

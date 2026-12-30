@@ -8,6 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.11] - 2026-12-30
+
+### Changed
+
+- Changed the dormant menu-bar status icon to `cable.connector.horizontal`.
+- The app timer now runs in common run-loop modes and updates the menu while it is open, so plugging or unplugging MagSafe updates the status icon and menu immediately.
+
 ## [1.4.10] - 2026-12-30
 
 ### Added

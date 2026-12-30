@@ -79,7 +79,7 @@ Bug reports, fixes, tests, documentation, AppleScript feedback, and accessibilit
 Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+. Quick start:
 
 ```bash
-make app VERSION=1.4.10    # build dist/MagSleep.app
+make app VERSION=1.4.11    # build dist/MagSleep.app
 make test                 # blood test
 make lint                 # blood check + blood lint
 ```

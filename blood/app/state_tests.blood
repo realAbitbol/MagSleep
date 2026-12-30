@@ -55,7 +55,7 @@ test "status title and symbol precedence" {
     dormant.mode = .Sleep
     dormant.magsafe_connected = false
     assert status_title(dormant) == "Dormant — MagSafe unplugged"
-    assert status_symbol(dormant) == "cable.connector.slash"
+    assert status_symbol(dormant) == "cable.connector.horizontal"
 }
 
 test "fixed text cache, error buffer and config acknowledgement" {

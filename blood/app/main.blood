@@ -937,13 +937,18 @@ pub fn main() -> u8 {
         install_app_menu()
         AppKitRaw.set_delegate(app, delegate)
 
-        let timer = AppKitRaw.timer_scheduled(
+        let timer = AppKitRaw.timer_with_interval(
             AppKitRaw.nstimer(),
             1.0,
             target,
             selector_or_empty("timerFired:"),
             nsstring_static(""),
             1u8,
+        )
+        FoundationRaw.runloop_add_timer(
+            FoundationRaw.current_run_loop(FoundationRaw.nsrunloop()),
+            timer,
+            nsstring_static("kCFRunLoopCommonModes"),
         )
         state.timer = timer
         ctx_ptr.write(state)

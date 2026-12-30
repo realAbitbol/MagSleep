@@ -5,10 +5,10 @@ Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.10    # build dist/MagSleep.app
+make app VERSION=1.4.11    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.10    # dist/MagSleep-1.4.10.dmg
+make dmg VERSION=1.4.11    # dist/MagSleep-1.4.11.dmg
 ```
 
 ## Build targets
