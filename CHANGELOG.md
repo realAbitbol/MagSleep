@@ -13,7 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Added
 
 - **Dormant state when the MagSafe cable is unplugged**: the helper polls the `AppleHPMInterfaceType11` `ConnectionActive` property, suppresses SMC writes while disconnected, clears write deduplication, and resumes the selected mode (or Quit restore) when the cable reconnects. The menu bar shows `cable.connector.slash` and **Dormant — MagSafe unplugged**, mode items explain that the selected mode applies on reconnect, and `get led status` reports `dormant (MagSafe unplugged)`.
-- Updated README memory figures to measured 1.4.9 values (4.9 MB bundle, 78–79 MB RSS / ~31 MB physical footprint) and the current helper size (~636 KB).
+- Updated README memory figures to measured values (4.9 MB bundle, 78–79 MB RSS / ~31 MB physical footprint) and the current helper size (~588 KB).
 
 ### Fixed
 
