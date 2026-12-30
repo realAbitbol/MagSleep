@@ -3,6 +3,21 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.4.9</title>
+            <pubDate>Wed, 30 Dec 2026 12:25:45 +0000</pubDate>
+            <sparkle:version>20261230122114</sparkle:version>
+            <sparkle:shortVersionString>1.4.9</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Updated the pinned Blood toolchain from 0.0.26 to 0.0.28 and rebuilt the app and helper with it. `blood rewrite --to 0.0.28 --from 0.0.26 --apply` reported zero source changes; the removed or changed 0.0.27–0.0.28 APIs are unused by MagSleep.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.9/MagSleep-1.4.9.zip" length="2441035" type="application/octet-stream" sparkle:edSignature="IBzchfZ9dCiHvx1cUIVMK1JNAPsmoNym21wC4n6Tbpkgs4F2OXoaNGdew7M176YyPHk8E1eMAP967h33MFIiAw=="/>
+        </item>
+        <item>
             <title>1.4.8</title>
             <pubDate>Tue, 29 Dec 2026 20:24:31 +0000</pubDate>
             <sparkle:version>20261229173031</sparkle:version>
@@ -39,21 +54,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.7/MagSleep-1.4.7.zip" length="2444632" type="application/octet-stream" sparkle:edSignature="CrQFcM8ouwdzGqzvochm6PG3tXFHtkKiJ7Lx145sg/AwRfNiPx4tWmXg5XmQEzAFxBwvHAs/r/EBk7ZpXnILCg=="/>
-        </item>
-        <item>
-            <title>1.4.6</title>
-            <pubDate>Tue, 29 Dec 2026 13:34:20 +0000</pubDate>
-            <sparkle:version>20261229131901</sparkle:version>
-            <sparkle:shortVersionString>1.4.6</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Fixed
-
-- **VirusTotal submission IDs**: `virustotal-scan.sh` now accepts opaque printable UTF-8 analysis IDs up to 1024 bytes and percent-encodes them for polling, instead of rejecting anything outside the old base64-only regex. Failure reasons now include `error.code` or the received ID length so API/network failures remain diagnosable without leaking response content.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.6/MagSleep-1.4.6.zip" length="2439212" type="application/octet-stream" sparkle:edSignature="1qS/b43rxvQJXmJBOl2rwc5602QfOk9kcTOloa7fbihj81Hk64acCZVy7rauodEVZvW8OdzMTrjlmY3YtBCoAQ=="/>
         </item>
         <item>
             <title>1.3.8</title>

@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Changed
 
 - Updated the pinned Blood toolchain from 0.0.26 to 0.0.28 and rebuilt the app and helper with it. `blood rewrite --to 0.0.28 --from 0.0.26 --apply` reported zero source changes; the removed or changed 0.0.27–0.0.28 APIs are unused by MagSleep.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/0bc2f1e6b3976779a880714fa29e83909f176110fb94913f365756364eca8fa9/detection)
 
 ## [1.4.8] - 2026-12-29
 
