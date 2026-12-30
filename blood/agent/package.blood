@@ -1,0 +1,9 @@
+Package {
+    name: "magsleep.agent"
+    entry: "magsleep.agent.main"
+    caps: [.Process, .Env, .Stdio]
+    test_caps: []
+    deps: [
+        Dep { name: "magsleep.core", caps: [.Process], allow_ffi: true }
+    ]
+}

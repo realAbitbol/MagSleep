@@ -15,11 +15,6 @@ pub fn send_command_with_config(command: str) -> (bool, str, Option<magsleep.cor
     }
 }
 
-pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys } {
-    let (ok, err, _config) = send_command_with_config(command)
-    (ok, err)
-}
-
 pub fn send_suspend_fast() -> bool needs { magsleep.core.PosixSys } {
     try {
         let response = magsleep.core.send_with_timeouts(

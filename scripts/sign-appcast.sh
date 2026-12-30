@@ -35,7 +35,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 export PATH="$HOME/.blood/bin:$PATH"
 if [ "$(uname -m)" = "arm64" ] && command -v blood >/dev/null 2>&1; then
     mkdir -p "$ROOT_DIR/.build/tools"
-    ( cd "$ROOT_DIR" && env -u SPARKLE_EDDSA_KEY blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
+    ( cd "$ROOT_DIR" && env -u SPARKLE_EDDSA_KEY blood build magsleep.verify_key.main --target macos-arm64 --release --opt=z --lto=full -o .build/tools/verify-sparkle-key ) || exit 1
     "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
         echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
         exit 1

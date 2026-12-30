@@ -21,7 +21,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 </div>
 
 <div align="center">
-<img width="440" height="502" alt="MagSleep menu bar menu showing Sleep Mode, Night Schedule, Always Off, Launch at Login, Check for Updates, Uninstall MagSleep, Buy me a coffee, About MagSleep, and Quit MagSleep" src="Documentation/menu.png" />
+<img width="440" height="524" alt="MagSleep menu bar menu showing Sleep Mode, Night Schedule, Always Off, Launch at Login, Check for Updates, Set agent notifications, Uninstall MagSleep, Buy me a coffee, About MagSleep, and Quit MagSleep" src="Documentation/menu.png" />
 </div>
 
 ## Features
@@ -33,6 +33,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 - **Launch at Login** — starts MagSleep automatically when you log in
 - **In-app updates** — Sparkle 2.10.0 loaded at runtime; checks twice a day and installs in place
 - **Quit restores the LED** — quitting suspends control and returns the LED to macOS; reopening resumes the selected mode
+- **Agent notifications** — AI agents can signal you through the MagSafe LED: amber blink for "needs input" and a 5-second green blink for "done"; use **Set agent notifications** in the menu to copy setup instructions for your agent
 
 ## Requirements
 
@@ -56,6 +57,7 @@ MagSleep is ad-hoc signed, so macOS may quarantine the downloaded app on first l
 - [Installation, Gatekeeper, updating, and uninstalling](Documentation/INSTALL.md)
 - [Usage, menu reference, dormant state, and how it works](Documentation/USAGE.md)
 - [AppleScript automation](Documentation/AUTOMATION.md)
+- [Agent notifications and integration instructions](Documentation/AGENT_SIGNALS.md) · [`agent_notifications.txt`](agent_notifications.txt)
 - [Building, tests, logs, and diagnostics](Documentation/DEVELOPMENT.md)
 - [Releasing and notarization](Documentation/RELEASING.md)
 - [Architecture](ARCHITECTURE.md) · [Repository structure](STRUCTURE.md)
@@ -65,8 +67,8 @@ MagSleep is ad-hoc signed, so macOS may quarantine the downloaded app on first l
 
 MagSleep is written in **Blood 0.0.28**: a native arm64 AppKit executable with direct Objective-C bindings and no Swift sources, SwiftPM dependencies, or Swift runtime linkage. Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
 
-- **Smaller app bundle**: about **4.9 MB** vs **5.2 MB** (~5% smaller, Sparkle framework included)
-- **Lower memory**: about **78–79 MB RSS** vs **90–98 MB RSS** (~13–20% less) while idle, with about **31 MB physical footprint** (RSS includes shared AppKit/Sparkle/Foundation pages). The standalone helper is larger (~588 KB vs ~364 KB), so the saving is at the app-bundle/runtime level.
+- **Smaller app bundle**: about **4.6 MB** vs **5.2 MB** (~11% smaller, Sparkle framework included; the optimized app binary is ~423 KB vs ~571 KB, and the helper ~372 KB vs ~384 KB)
+- **Lower memory**: about **78–79 MB RSS** vs **90–98 MB RSS** (~13–20% less) while idle, with about **31 MB physical footprint** (RSS includes shared AppKit/Sparkle/Foundation pages; measured before the final LTO/size optimization, so the optimized build should be the same or slightly lower).
 
 ## Support and contributing
 
@@ -79,7 +81,7 @@ Bug reports, fixes, tests, documentation, AppleScript feedback, and accessibilit
 Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+. Quick start:
 
 ```bash
-make app VERSION=1.4.11    # build dist/MagSleep.app
+make app VERSION=1.5.0    # build dist/MagSleep.app
 make test                 # blood test
 make lint                 # blood check + blood lint
 ```

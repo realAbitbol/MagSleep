@@ -4,10 +4,6 @@ pub fn ensure_config_directory() -> bool needs { magsleep.core.PosixSys } {
     magsleep.core.ConfigStore.ensure_directory(magsleep.core.CONFIG_DIRECTORY)
 }
 
-pub fn load_config_or_default() -> magsleep.core.DaemonConfig needs { magsleep.core.PosixSys } {
-    magsleep.core.ConfigStore.load(magsleep.core.CONFIG_FILE_PATH)
-}
-
 pub fn save_config(config: magsleep.core.DaemonConfig) -> bool needs { magsleep.core.PosixSys } {
     magsleep.core.ConfigStore.save(magsleep.core.CONFIG_FILE_PATH, config)
 }

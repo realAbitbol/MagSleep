@@ -1,0 +1,91 @@
+namespace magsleep.core
+
+pub const AGENT_SIGNAL_DONE_TTL_MS: u64 = 5_000
+pub const AGENT_SIGNAL_NEEDS_INPUT_TTL_MS: u64 = 300_000
+pub const AGENT_SIGNAL_BLINK_INTERVAL_MS: u64 = 500
+
+priv fn elapsed_ms(now_ms: u64, started_ms: u64) -> u64 {
+    if now_ms >= started_ms { now_ms - started_ms } else { 0 }
+}
+
+// One global signal. `needs-input` persists for up to five minutes; `done` is
+// a 5-second transient overlay. If needs-input was waiting before done, it
+// resumes after done expires. A new needs-input cancels an active done overlay.
+@derive(Copy, Eq, Show)
+pub struct AgentSignalState {
+    pub needs_input_waiting: bool = false
+    pub needs_input_started_ms: u64 = 0
+    pub done_active: bool = false
+    pub done_started_ms: u64 = 0
+}
+
+pub fn AgentSignalState.default() -> AgentSignalState {
+    AgentSignalState {}
+}
+
+pub fn AgentSignalState.set_done(mut state: AgentSignalState, now_ms: u64) {
+    state.done_active = true
+    state.done_started_ms = now_ms
+}
+
+pub fn AgentSignalState.set_needs_input(mut state: AgentSignalState, now_ms: u64) {
+    state.needs_input_waiting = true
+    state.needs_input_started_ms = now_ms
+    state.done_active = false
+    state.done_started_ms = 0
+}
+
+pub fn AgentSignalState.clear(mut state: AgentSignalState) {
+    state.needs_input_waiting = false
+    state.needs_input_started_ms = 0
+    state.done_active = false
+    state.done_started_ms = 0
+}
+
+pub fn AgentSignalState.expire(mut state: AgentSignalState, now_ms: u64) -> bool {
+    let expired = false
+    if state.done_active && elapsed_ms(now_ms, state.done_started_ms) >= AGENT_SIGNAL_DONE_TTL_MS {
+        state.done_active = false
+        state.done_started_ms = 0
+        expired = true
+    }
+    if state.needs_input_waiting && elapsed_ms(now_ms, state.needs_input_started_ms) >= AGENT_SIGNAL_NEEDS_INPUT_TTL_MS {
+        state.needs_input_waiting = false
+        state.needs_input_started_ms = 0
+        expired = true
+    }
+    expired
+}
+
+pub fn AgentSignalState.is_active(state: AgentSignalState, now_ms: u64) -> bool {
+    if state.done_active && elapsed_ms(now_ms, state.done_started_ms) < AGENT_SIGNAL_DONE_TTL_MS {
+        return true
+    }
+    state.needs_input_waiting && elapsed_ms(now_ms, state.needs_input_started_ms) < AGENT_SIGNAL_NEEDS_INPUT_TTL_MS
+}
+
+// Color for the current blink phase, or None when nothing is active. Call
+// expire() first when mutating state; this view tolerates an expired done.
+pub fn AgentSignalState.color_at(state: AgentSignalState, now_ms: u64) -> Option<MagSafeColor> {
+    if state.done_active {
+        let elapsed = elapsed_ms(now_ms, state.done_started_ms)
+        if elapsed < AGENT_SIGNAL_DONE_TTL_MS {
+            let phase = (elapsed / AGENT_SIGNAL_BLINK_INTERVAL_MS) % 2
+            if phase != 0 {
+                return .Some(.Off)
+            }
+            return .Some(.Green)
+        }
+    }
+    if state.needs_input_waiting {
+        let elapsed = elapsed_ms(now_ms, state.needs_input_started_ms)
+        if elapsed < AGENT_SIGNAL_NEEDS_INPUT_TTL_MS {
+            let phase = (elapsed / AGENT_SIGNAL_BLINK_INTERVAL_MS) % 2
+            if phase != 0 {
+                return .Some(.Off)
+            }
+            return .Some(.Amber)
+        }
+    }
+    .None
+}

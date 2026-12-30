@@ -1,0 +1,94 @@
+namespace magsleep.core
+
+test "agent signal defaults to inactive" {
+    let state = AgentSignalState.default()
+    assert !state.needs_input_waiting
+    assert !state.done_active
+    assert !state.is_active(0)
+    assert state.color_at(0).is_none()
+    assert !state.expire(0)
+}
+
+test "agent done signal blinks green for five seconds then expires" {
+    let state = AgentSignalState.default()
+    state.set_done(1_000)
+    assert state.is_active(1_000)
+    assert state.color_at(1_000) == .Some(.Green)
+    assert state.color_at(1_499) == .Some(.Green)
+    assert state.color_at(1_500) == .Some(.Off)
+    assert state.color_at(2_000) == .Some(.Green)
+    assert state.color_at(5_999) == .Some(.Off)
+    assert !state.expire(5_999)
+    assert state.expire(6_000)
+    assert !state.done_active
+    assert !state.is_active(6_000)
+    assert state.color_at(6_000).is_none()
+}
+
+test "agent needs-input signal persists until cleared or five minutes" {
+    let state = AgentSignalState.default()
+    state.set_needs_input(1_000)
+    assert state.is_active(1_000)
+    assert state.color_at(1_000) == .Some(.Amber)
+    assert state.color_at(1_500) == .Some(.Off)
+    assert state.is_active(300_999)
+    assert state.color_at(300_999) == .Some(.Off)
+    assert !state.expire(300_999)
+    assert state.expire(301_000)
+    assert !state.needs_input_waiting
+    assert !state.is_active(301_000)
+    assert state.color_at(301_000).is_none()
+
+    state.set_needs_input(400_000)
+    assert state.color_at(699_999).is_some()
+    assert state.color_at(700_000).is_none()
+    assert !state.is_active(700_000)
+    assert state.expire(700_000)
+    state.set_needs_input(800_000)
+    state.clear()
+    assert !state.needs_input_waiting
+    assert state.color_at(800_000).is_none()
+}
+
+test "done is transient over waiting needs-input and resumes amber" {
+    let state = AgentSignalState.default()
+    state.set_needs_input(1_000)
+    state.set_done(2_000)
+    assert state.color_at(2_000) == .Some(.Green)
+    assert state.needs_input_waiting
+    assert state.expire(7_000)
+    assert !state.done_active
+    assert state.needs_input_waiting
+    assert state.is_active(7_000)
+    assert state.color_at(7_000) == .Some(.Amber)
+    state.set_needs_input(8_000)
+    assert !state.done_active
+    state.set_done(9_000)
+    assert state.color_at(9_000) == .Some(.Green)
+    state.clear()
+    assert !state.needs_input_waiting
+    assert !state.done_active
+    assert !state.is_active(9_100)
+}
+
+test "agent signal commands are recognized and preserve config" {
+    assert is_agent_signal_command(CMD_AGENT_DONE)
+    assert is_agent_signal_command(CMD_AGENT_NEEDS_INPUT)
+    assert is_agent_signal_command(CMD_AGENT_CLEAR)
+    assert !is_agent_signal_command(CMD_SUSPEND)
+    assert !is_agent_signal_command("bogus-command")
+
+    let cfg = DaemonConfig.new(.NightSchedule)
+    for cmd in [CMD_AGENT_DONE, CMD_AGENT_NEEDS_INPUT, CMD_AGENT_CLEAR] {
+        let cmd_name = cmd.clone()
+        let outcome = handle_command(SocketRequest { id: "agent", cmd: cmd_name }, true, cfg)
+        assert outcome.response.ok
+        assert outcome.new_config.is_none()
+        match outcome.response.config {
+            .Some(returned) => assert returned.mode == .NightSchedule,
+            .None => assert false,
+        }
+    }
+    let rejected = handle_command(SocketRequest { id: "agent", cmd: CMD_AGENT_DONE }, false, cfg)
+    assert !rejected.response.ok
+}

@@ -65,10 +65,6 @@ pub fn local_hour(epoch_sec: i64) -> Option<u32> needs { PosixSys } {
     }
 }
 
-pub fn mktime_local(mut tm: Tm) -> i64 needs { PosixSys } {
-    PosixSys.mktime(mut tm)
-}
-
 pub fn local_time_as_epoch(mut tm: Tm) -> Option<i64> needs { PosixSys } {
     let t = PosixSys.mktime(mut tm)
     if t == -1 {

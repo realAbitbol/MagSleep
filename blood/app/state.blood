@@ -113,6 +113,7 @@ pub struct AppContext {
     pub pending_startup: bool = false
     pub pending_recovery: bool = false
     pub onboarding_active: bool = false
+    pub agent_window: ObjH = ObjH {}
     pub onboarding_window: ObjH = ObjH {}
     pub onboarding_sleep_button: ObjH = ObjH {}
     pub onboarding_always_button: ObjH = ObjH {}
@@ -215,6 +216,7 @@ pub fn merge_context(original: AppContext, updated: AppContext, mut current: App
     if original.pending_startup != updated.pending_startup { current.pending_startup = updated.pending_startup }
     if original.pending_recovery != updated.pending_recovery { current.pending_recovery = updated.pending_recovery }
     if original.onboarding_active != updated.onboarding_active { current.onboarding_active = updated.onboarding_active }
+    if obj_changed(original.agent_window, updated.agent_window) { current.agent_window = updated.agent_window }
     if obj_changed(original.onboarding_window, updated.onboarding_window) { current.onboarding_window = updated.onboarding_window }
     if obj_changed(original.onboarding_sleep_button, updated.onboarding_sleep_button) { current.onboarding_sleep_button = updated.onboarding_sleep_button }
     if obj_changed(original.onboarding_always_button, updated.onboarding_always_button) { current.onboarding_always_button = updated.onboarding_always_button }

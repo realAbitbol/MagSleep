@@ -1,0 +1,56 @@
+namespace magsleep.agent
+
+pub fn command_for_name(name: str) -> Option<str> {
+    if name == "done" {
+        .Some(magsleep.core.CMD_AGENT_DONE.clone())
+    } else if name == "needs-input" {
+        .Some(magsleep.core.CMD_AGENT_NEEDS_INPUT.clone())
+    } else if name == "clear" {
+        .Some(magsleep.core.CMD_AGENT_CLEAR.clone())
+    } else {
+        .None
+    }
+}
+
+fn print_usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: magsleep-agent <done|needs-input|clear>")
+    2
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        magsleep.core.PosixSys,
+    } {
+        let args = std.os.args()
+        if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+            std.sys.Stdio.eprintln("usage: magsleep-agent <done|needs-input|clear>")
+            return 0
+        }
+        if args.len() != 1 {
+            return print_usage()
+        }
+        let cmd = match command_for_name(args[0]) {
+            .Some(value) => value,
+            .None => return print_usage(),
+        }
+        let response = try {
+            magsleep.core.send(cmd)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("magsleep-agent: ${magsleep.core.ConnectionError.description(err)}")
+                return 1
+            }
+        }
+        if response.ok {
+            0
+        } else {
+            let detail = match response.error {
+                .Some(message) => message,
+                .None => "the helper rejected the request",
+            }
+            std.sys.Stdio.eprintln("magsleep-agent: $detail")
+            1
+        }
+    }
+}

@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.28"
-    members: ["blood/core", "blood/helper", "blood/app", "blood/tools/verify-key", "blood/third_party/objc"]
+    members: ["blood/core", "blood/helper", "blood/app", "blood/agent", "blood/tools/verify-key", "blood/third_party/objc"]
 }

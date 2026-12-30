@@ -506,8 +506,8 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ViewRaw.view_add_subview(content, behavior)
 
     let sleep_sel = selector_or_empty("onboardingModeAction:")
-    let sleep_button = ControlRaw.button_init(
-        FoundationRaw.alloc(ControlRaw.nsbutton()),
+    let sleep_button = ControlRaw.button_with_title(
+        ControlRaw.nsbutton(),
         nsstring_static("Sleep Mode — LED off while asleep"),
         state.target,
         sleep_sel,
@@ -519,8 +519,8 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ControlRaw.control_set_state(sleep_button, 1)
     ViewRaw.view_add_subview(content, sleep_button)
 
-    let always_button = ControlRaw.button_init(
-        FoundationRaw.alloc(ControlRaw.nsbutton()),
+    let always_button = ControlRaw.button_with_title(
+        ControlRaw.nsbutton(),
         nsstring_static("Always Off — LED stays off"),
         state.target,
         sleep_sel,
@@ -572,8 +572,8 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ControlRaw.control_set_hidden(status_label, 1u8)
     ViewRaw.view_add_subview(content, status_label)
 
-    let cancel_button = ControlRaw.button_init(
-        FoundationRaw.alloc(ControlRaw.nsbutton()),
+    let cancel_button = ControlRaw.button_with_title(
+        ControlRaw.nsbutton(),
         nsstring_static(ONBOARDING_CANCEL),
         state.target,
         selector_or_empty("onboardingCancelAction:"),
@@ -583,8 +583,8 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     ControlRaw.control_set_font(cancel_button, ControlRaw.system_font(ControlRaw.nsfont(), 13.0))
     ViewRaw.view_add_subview(content, cancel_button)
 
-    let install_button = ControlRaw.button_init(
-        FoundationRaw.alloc(ControlRaw.nsbutton()),
+    let install_button = ControlRaw.button_with_title(
+        ControlRaw.nsbutton(),
         nsstring_static("Install & Start"),
         state.target,
         selector_or_empty("onboardingInstallAction:"),
@@ -608,7 +608,7 @@ pub fn show_onboarding(mut state: AppContext) -> AppContext needs {
     WindowRaw.window_center(window)
     WindowRaw.window_show(window, .None)
     let app = AppKitRaw.shared_application(AppKitRaw.nsapplication())
-    AppKitRaw.activate(app, 1u8)
+    AppKitRaw.activate(app)
     state
 }
 
@@ -744,6 +744,11 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
             SparkleRaw.check_for_updates(state.update_controller, .None)
         }
         return state
+    }
+    if tag == MENU_TAG_AGENT_NOTIFICATIONS {
+        let next = show_agent_notifications(mut state)
+        FoundationRaw.perform_after_delay(next.target, selector_or_empty("agentShowWindow:"), .None, 0.05)
+        return next
     }
     if tag == MENU_TAG_UPDATE_HELPER {
         if !state.needs_upgrade || state.is_installing || state.waiting_for_daemon {

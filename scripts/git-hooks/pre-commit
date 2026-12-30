@@ -31,7 +31,8 @@ plutil -lint packaging/Info.plist packaging/com.magsleep.helper.plist
 
 echo "==> build app and helper"
 mkdir -p .build/pre-commit
-blood build magsleep.app.main --target macos-arm64 -o .build/pre-commit/MagSleep
-blood build magsleep.helper.main --target macos-arm64 -o .build/pre-commit/magsleep-helper
+blood build magsleep.app.main --target macos-arm64 --release --opt=z --lto=full -o .build/pre-commit/MagSleep
+blood build magsleep.helper.main --target macos-arm64 --release --opt=z --lto=full -o .build/pre-commit/magsleep-helper
+blood build magsleep.agent.main --target macos-arm64 --release --opt=z --lto=full -o .build/pre-commit/magsleep-agent
 
 echo "==> all checks passed"

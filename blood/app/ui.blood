@@ -41,6 +41,7 @@ pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, B
 
     let launch_item = add_menu_item(menu, target, TITLE_LAUNCH, "", MENU_TAG_LAUNCH, "power", TIP_LAUNCH) ?? ObjH.zero()
     let check_updates_item = add_menu_item(menu, target, TITLE_CHECK_UPDATES, "", MENU_TAG_CHECK_UPDATES, "arrow.triangle.2.circlepath", TIP_CHECK_UPDATES) ?? ObjH.zero()
+    let _agent_notifications = add_menu_item(menu, target, TITLE_AGENT_NOTIFICATIONS, "", MENU_TAG_AGENT_NOTIFICATIONS, "bell", TIP_AGENT_NOTIFICATIONS)
     let update_helper_item = add_menu_item(menu, target, TITLE_UPDATE_HELPER, "", MENU_TAG_UPDATE_HELPER, "arrow.down.circle", TIP_UPDATE_HELPER) ?? ObjH.zero()
     set_item_hidden(update_helper_item, true)
 

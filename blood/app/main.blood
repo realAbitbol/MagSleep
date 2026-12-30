@@ -30,6 +30,10 @@ pub extern service AppCallbacks {
     fn onboarding_cancel() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
     @c_symbol("ms_onboarding_mode")
     fn onboarding_mode() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_agent_copy")
+    fn agent_copy() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_agent_show_window")
+    fn agent_show_window() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<std.ffi.Ptr<u8>>) -> ()>;
     @c_symbol("ms_window_should_close")
     fn window_should_close() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> u8>;
     @c_symbol("ms_bg_work")
@@ -452,6 +456,17 @@ fn read_ctx_addr(this: std.ffi.Ptr<u8>) -> u64 needs { objc.ClassRuntime, std.me
     })
 }
 
+fn register_method_imp_one_arg_optional_sender(
+    mut builder: objc.ClassBuilder,
+    sel_name: str,
+    imp: std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<std.ffi.Ptr<u8>>) -> ()>,
+    types: str,
+) -> Result<(), objc.ClassError> needs { objc.ClassRuntime, objc.Runtime, std.mem.Arena, std.Unsafe } {
+    let sel = objc.Runtime.sel_register(try { std.ffi.CStr.from_str(sel_name)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") })
+    let impl = objc.Imp.from_c_fn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<std.ffi.Ptr<u8>>) -> ()>(imp) ?? return .Err(objc.ClassError.NullImp)
+    objc.add_method(mut builder, sel, impl, types)
+}
+
 fn register_method_imp_one_arg(
     mut builder: objc.ClassBuilder,
     sel_name: str,
@@ -691,6 +706,61 @@ pub fn onboarding_mode_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std
     }
 }
 
+@c_fn("ms_agent_copy")
+pub fn agent_copy_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) {
+    provide { std.Unsafe } {
+    provide {
+        std.mem.Arena,
+        std.sys.SystemFs,
+        std.sys.SystemEnv,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.sys.Signals.Live,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        FoundationRaw,
+        WindowRaw,
+    } {
+        let (addr, state) = read_callback_state(this)
+        let original = state
+        let updated = agent_copy_action(mut state)
+        write_state(addr, original, updated)
+    }
+    }
+}
+
+@c_fn("ms_agent_show_window")
+pub fn agent_show_window_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: Option<std.ffi.Ptr<u8>>) {
+    provide { std.Unsafe } {
+    provide {
+        std.mem.Arena,
+        std.sys.SystemFs,
+        std.sys.SystemEnv,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.sys.Signals.Live,
+        magsleep.core.PosixSys,
+        objc.ClassRuntime,
+        AppKitRaw,
+        ButtonRaw,
+        FoundationRaw,
+        WindowRaw,
+        ViewRaw,
+        ControlRaw,
+        objc.Runtime,
+    } {
+        let (addr, state) = read_callback_state(this)
+        if addr == 0 {
+            return
+        }
+        let original = state
+        let updated = show_agent_notifications(mut state)
+        write_state(addr, original, updated)
+    }
+    }
+}
+
 @c_fn("ms_window_should_close")
 pub fn window_should_close_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> u8 {
     provide { std.Unsafe, std.mem.Arena, objc.ClassRuntime } {
@@ -828,8 +898,10 @@ fn register_target_class() -> bool needs { objc.Runtime, objc.ClassRuntime, std.
     let r4 = register_method_imp_one_arg(mut builder, "onboardingCancelAction:", AppCallbacks.onboarding_cancel(), "v@:@")
     let r5 = register_method_imp_one_arg(mut builder, "onboardingModeAction:", AppCallbacks.onboarding_mode(), "v@:@")
     let r6 = register_method_bool_arg(mut builder, "windowShouldClose:", AppCallbacks.window_should_close(), "B@:@")
-    let ok = match (r1, r2, r3, r4, r5, r6) {
-        (.Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_)) => true
+    let r7 = register_method_imp_one_arg(mut builder, "agentCopyAction:", AppCallbacks.agent_copy(), "v@:@")
+    let r8 = register_method_imp_one_arg_optional_sender(mut builder, "agentShowWindow:", AppCallbacks.agent_show_window(), "v@:@")
+    let ok = match (r1, r2, r3, r4, r5, r6, r7, r8) {
+        (.Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_)) => true
         _ => false
     }
     if !ok {
@@ -952,7 +1024,7 @@ pub fn main() -> u8 {
         )
         state.timer = timer
         ctx_ptr.write(state)
-        AppKitRaw.activate(app, 1u8)
+        AppKitRaw.activate(app)
         AppKitRaw.run(app)
     }
     0

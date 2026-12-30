@@ -230,10 +230,6 @@ pub fn dup2_raw(oldfd: i32, newfd: i32) -> bool needs { PosixSys } {
     PosixSys.dup2(oldfd, newfd) == newfd
 }
 
-pub fn close_fd(fd: i32) needs { PosixSys } {
-    close_raw(fd)
-}
-
 pub fn set_cloexec(fd: i32) -> bool needs { PosixSys } {
     try {
         PosixSys.fcntl(fd, F_SETFD, FD_CLOEXEC)?

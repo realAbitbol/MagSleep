@@ -18,6 +18,7 @@ That's it. Sleep and wake are handled automatically. **Quit MagSleep** returns t
 | **Always Off** | LED stays off at all times (re-asserted even after plug-in/unplug) |
 | **Launch at Login** | Start MagSleep when you log in |
 | **Check for Updates…** | Check for app updates via Sparkle (also checked automatically twice a day); disabled when the updater cannot start |
+| **Set agent notifications** | Open a window with a copy-paste prompt for an AI agent; **Copy** copies the instructions and closes the window |
 | **Update Helper…** | Shown only when the installed helper differs from the helper bundled with this app; reinstalls it with an admin prompt |
 | **Uninstall MagSleep…** | Full cleanup, then quit |
 | **Buy me a coffee** | [ko-fi.com/realabitbol](https://ko-fi.com/realabitbol) |
@@ -29,6 +30,16 @@ Mode items are disabled with an explanatory tooltip when the helper is not insta
 ### Dormant state when MagSafe is unplugged
 
 If the MagSafe cable is unplugged — including when MagSleep is launched with it unplugged — the helper enters a dormant state instead of issuing SMC writes. The menu bar shows `cable.connector.horizontal` with **Dormant — MagSafe unplugged**, and the menu header shows `MagSleep v… — Dormant (MagSafe unplugged)`. Mode items remain selectable; the chosen mode applies automatically when the cable is reconnected. `get led status` returns `dormant (MagSafe unplugged)`.
+
+## Agent notifications
+
+AI agents can signal through the MagSafe LED with the bundled `magsleep-agent` CLI:
+
+- `magsleep-agent needs-input` — amber blink for up to 5 minutes or until cleared
+- `magsleep-agent done` — green blink for 5 seconds, then resumes an unexpired waiting `needs-input` or restores the selected mode
+- `magsleep-agent clear` — clear the current signal
+
+`needs-input` persists for up to 5 minutes and auto-clears if not manually cleared; `done` overlays green for 5 seconds, then a waiting `needs-input` resumes; a new `needs-input` cancels an active `done`; `clear` clears both. An active signal overrides the selected mode (including display sleep); signals are ignored while MagSleep is suspended by Quit. See [AGENT_SIGNALS.md](AGENT_SIGNALS.md) for setup instructions and `agent_notifications.txt` for paste-ready agent guidance.
 
 ## How it works
 

@@ -22,7 +22,7 @@ pub fn handle_command(
             new_config: .None,
         }
     }
-    if request.cmd == CMD_SUSPEND {
+    if request.cmd == CMD_SUSPEND || is_agent_signal_command(request.cmd) {
         return SocketCommandOutcome {
             response: SocketResponse {
                 id: request.id.clone(),

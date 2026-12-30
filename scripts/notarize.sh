@@ -12,6 +12,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="dist/MagSleep.app"
 
+sign_sparkle_framework() {
+    local framework="$1"
+    shift
+    local b="$framework/Versions/B"
+    for item in \
+        "$b/Autoupdate" \
+        "$b/Updater.app" \
+        "$b/XPCServices/Downloader.xpc" \
+        "$b/XPCServices/Installer.xpc"; do
+        codesign --force "$@" "$item"
+    done
+    codesign --force "$@" "$framework"
+}
+
 if [ ! -d "$APP" ]; then
     echo "error: $APP not found — run scripts/build-app.sh first" >&2
     exit 1
@@ -39,10 +53,10 @@ fi
 
 echo "Signing with Developer ID: $CERT_NAME"
 # Preserve the helper's bundle identifier so its cdhash stays stable across the
-# bundle-level --deep re-sign below.
+# bundle-level sign below.
 codesign --force --options runtime --sign "$CERT_NAME" -i com.magsleep.helper "$APP/Contents/Resources/magsleep-helper"
 # Re-pin the helper's cdhash after Developer ID signing, before the bundle-level
-# deep sign seals Resources: install-helper.sh verifies the installed helper
+# sign seals Resources: install-helper.sh verifies the installed helper
 # against this pin, and the ad-hoc pin from build-app.sh no longer matches.
 HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
 if ! [[ "$HELPER_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
@@ -50,8 +64,9 @@ if ! [[ "$HELPER_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
     exit 1
 fi
 printf '%s' "$HELPER_CDHASH" > "$APP/Contents/Resources/helper-cdhash.txt"
-codesign --force --options runtime --sign "$CERT_NAME" --deep "$APP"
-# The --deep re-sign must not change the helper (same identifier => same hash).
+sign_sparkle_framework "$APP/Contents/Frameworks/Sparkle.framework" --sign "$CERT_NAME" --options runtime
+codesign --force --options runtime --sign "$CERT_NAME" "$APP"
+# The bundle sign must not change the helper (same identifier => same hash).
 FINAL_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
 if [ "$FINAL_CDHASH" != "$HELPER_CDHASH" ]; then
     echo "error: helper cdhash changed after bundle signing (helper-cdhash.txt pins $HELPER_CDHASH, signed helper is ${FINAL_CDHASH:-unknown})" >&2

@@ -13,17 +13,17 @@ DIST="dist"
 APP="$DIST/MagSleep.app"
 DMG_NAME="MagSleep-${VERSION}"
 DMG="$DIST/${DMG_NAME}.dmg"
-STAGE="$DIST/dmg-stage"
+TEMP_DMG="$DIST/${DMG_NAME}.temp.dmg"
 VOLUME_NAME="MagSleep"
 MOUNT_DIR=""
 
-# Clean up the mounted image and temp files on any failure path, so a retry
-# never hits "resource busy" or leaves a stale DMG behind.
+# Clean up the mounted image and temporary image on any failure path, so a
+# retry never hits "resource busy" or leaves a stale image behind.
 cleanup() {
     if [ -n "$MOUNT_DIR" ] && [ -d "$MOUNT_DIR" ]; then
-        hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || true
+        diskutil eject "$MOUNT_DIR" >/dev/null 2>&1 || diskutil unmount "$MOUNT_DIR" >/dev/null 2>&1 || true
     fi
-    rm -rf "$DIST/${DMG_NAME}.temp.dmg" "$STAGE"
+    rm -f "$TEMP_DMG"
 }
 trap cleanup EXIT
 
@@ -32,26 +32,22 @@ if [ ! -d "$APP" ]; then
     exit 1
 fi
 
-rm -rf "$STAGE" "$DMG" "$DIST/${DMG_NAME}.temp.dmg"
-mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/MagSleep.app"
-ln -s /Applications "$STAGE/Applications"
+rm -f "$DMG" "$TEMP_DMG"
+mkdir -p "$DIST"
+APP_KB=$(du -sk "$APP" | awk '{print $1}')
+SIZE_MB=$(( APP_KB / 1024 + 64 ))
 
-# Create a read/write image, then convert to compressed UDZO.
-hdiutil create \
-    -volname "$VOLUME_NAME" \
-    -srcfolder "$STAGE" \
-    -ov \
-    -format UDRW \
-    "$DIST/${DMG_NAME}.temp.dmg"
-
-# Mount, set a sensible Finder window layout, then compress.
-MOUNT_DIR=$(hdiutil attach -readwrite -noverify -noautoopen "$DIST/${DMG_NAME}.temp.dmg" \
-    | awk '/\/Volumes\//{print $3; exit}')
+# Build a writable image, populate it directly, then convert it to compressed UDZO.
+diskutil image create blank --format RAW --size "${SIZE_MB}m" --volumeName "$VOLUME_NAME" "$TEMP_DMG" >/dev/null
+ATTACH_OUTPUT=$(diskutil image attach "$TEMP_DMG")
+MOUNT_DIR=$(printf '%s\n' "$ATTACH_OUTPUT" | awk '/\/Volumes\//{for (i = 1; i <= NF; i++) if ($i ~ /^\/Volumes\//) { print $i; exit }}')
 if [ -z "${MOUNT_DIR:-}" ] || [ ! -d "$MOUNT_DIR" ]; then
-    echo "error: failed to mount temporary DMG" >&2
+    echo "error: failed to mount temporary image" >&2
     exit 1
 fi
+
+ditto "$APP" "$MOUNT_DIR/MagSleep.app"
+ln -s /Applications "$MOUNT_DIR/Applications"
 
 # Best-effort Finder view settings; skip quietly if osascript fails (CI/headless).
 osascript <<EOF >/dev/null 2>&1 || true
@@ -75,13 +71,10 @@ end tell
 EOF
 
 sync
-hdiutil detach "$MOUNT_DIR" >/dev/null
+diskutil eject "$MOUNT_DIR" >/dev/null
+MOUNT_DIR=""
 
-hdiutil convert "$DIST/${DMG_NAME}.temp.dmg" \
-    -format UDZO \
-    -imagekey zlib-level=9 \
-    -o "$DMG"
-rm -f "$DIST/${DMG_NAME}.temp.dmg"
-rm -rf "$STAGE"
+diskutil image create from --format UDZO "$TEMP_DMG" "$DMG" >/dev/null
+rm -f "$TEMP_DMG"
 
 echo "built $DMG"

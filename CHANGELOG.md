@@ -8,6 +8,18 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.0] - 2026-12-30
+
+### Added
+
+- **Agent notifications**: AI agents can signal through the MagSafe LED with `magsleep-agent needs-input` (amber blink, auto-clears after 5 minutes or on `clear`), `done` (green blink for 5 seconds), and `clear`. An unexpired waiting `needs-input` resumes after a `done` overlay expires; a new `needs-input` cancels `done`; `clear` clears both. Signals override the active mode while present and are ignored when MagSleep is suspended by Quit.
+- **Set agent notifications** menu item: opens a small window with a copy-paste instruction prompt and a **Copy** button; clicking Copy places the instructions on the pasteboard and closes the window.
+- `agent_notifications.txt` and `Documentation/AGENT_SIGNALS.md` with the universal CLI contract and researched, concrete setup for omp, OpenCode, Hermes, Claude Code, Codex, Cursor, GitHub Copilot CLI, Gemini CLI, Windsurf, Cline, Roo, Continue, Zed, and Aider. `build-app.sh` bundles `magsleep-agent` and `agent_notifications.txt` inside MagSleep.app.
+
+### Changed
+
+- Build app, helper, and tool binaries with `--release --opt=z --lto=full` locally and in CI, reducing the app binary to ~423 KB and helper to ~372 KB while preserving short build times.
+
 ## [1.4.11] - 2026-12-30
 
 ### Changed

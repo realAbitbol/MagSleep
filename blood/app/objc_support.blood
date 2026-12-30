@@ -23,7 +23,6 @@ pub extern service AppObjCRaw {
 }
 
 priv extern service FoundationRaw {
-    @objc_class("NSObject") fn nsobject() -> ObjH
     @objc("alloc") fn alloc(cls: ObjH) -> ObjH
     @objc("init") fn init(obj: ObjH) -> ObjH
     @objc("release") fn release_obj(obj: ObjH)
@@ -33,17 +32,11 @@ priv extern service FoundationRaw {
     @objc("UTF8String") fn utf8_string(obj: ObjH) -> std.ffi.CStr
 
     @objc_class("NSNumber") fn nsnumber() -> ObjH
-    @objc("numberWithLongLong:") fn number_ll(cls: ObjH, v: i64) -> ObjH
-    @objc("numberWithUnsignedLongLong:") fn number_ull(cls: ObjH, v: u64) -> ObjH
     @objc("numberWithBool:") fn number_bool(cls: ObjH, v: u8) -> ObjH
-    @objc("longLongValue") fn long_long_value(obj: ObjH) -> i64
-    @objc("unsignedLongLongValue") fn unsigned_long_long_value(obj: ObjH) -> u64
-    @objc("boolValue") fn bool_value(obj: ObjH) -> u8
 
     @objc_class("NSMutableDictionary") fn nsmutabledict() -> ObjH
     @objc("dictionary") fn dictionary(cls: ObjH) -> ObjH
     @objc("setObject:forKey:") fn dict_set_object(obj: ObjH, value: ObjH, key: ObjH)
-    @objc("objectForKey:") fn dict_object_for_key(obj: ObjH, key: ObjH) -> Option<ObjH>
 
     @objc_class("NSBundle") fn nsbundle() -> ObjH
     @objc("mainBundle") fn main_bundle(cls: ObjH) -> ObjH
@@ -63,18 +56,21 @@ priv extern service FoundationRaw {
     @objc("objectAtIndex:") fn array_object_at(obj: ObjH, idx: u64) -> Option<ObjH>
     @objc("processIdentifier") fn process_identifier(obj: ObjH) -> i32
     @objc("activateWithOptions:") fn activate_with_options(obj: ObjH, opts: u64) -> u8
-    @objc("terminate") fn terminate_application(obj: ObjH) -> u8
 
     @objc_class("NSUserDefaults") fn nsuserdefaults() -> ObjH
     @objc("standardUserDefaults") fn standard_defaults(cls: ObjH) -> ObjH
     @objc("boolForKey:") fn defaults_bool(obj: ObjH, key: ObjH) -> u8
     @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
     @objc("removePersistentDomainForName:") fn defaults_remove_domain(obj: ObjH, domain: ObjH)
+    @objc("performSelector:withObject:afterDelay:") fn perform_after_delay(obj: ObjH, sel: objc.ObjcSel, arg: Option<ObjH>, delay: f64)
     fn ns_user_name() -> ObjH = "NSUserName";
 
     @objc_class("NSRunLoop") fn nsrunloop() -> ObjH
     @objc("currentRunLoop") fn current_run_loop(cls: ObjH) -> ObjH
     @objc("addTimer:forMode:") fn runloop_add_timer(obj: ObjH, timer: ObjH, mode: ObjH)
+    @objc("runUntilDate:") fn runloop_run_until_date(obj: ObjH, date: ObjH)
+    @objc_class("NSDate") fn nsdate() -> ObjH
+    @objc("dateWithTimeIntervalSinceNow:") fn date_with_interval(cls: ObjH, seconds: f64) -> ObjH
 }
 
 priv extern service AppKitRaw {
@@ -82,7 +78,7 @@ priv extern service AppKitRaw {
     @objc("sharedApplication") fn shared_application(cls: ObjH) -> ObjH
     @objc("setActivationPolicy:") fn set_activation_policy(obj: ObjH, policy: i64) -> u8
     @objc("setDelegate:") fn set_delegate(obj: ObjH, delegate: ObjH)
-    @objc("activateIgnoringOtherApps:") fn activate(obj: ObjH, flag: u8)
+    @objc("activate") fn activate(obj: ObjH)
     @objc("run") fn run(obj: ObjH)
     @objc("terminate:") fn terminate(obj: ObjH, sender: Option<ObjH>)
     @objc("setMainMenu:") fn set_main_menu(obj: ObjH, menu: ObjH)
@@ -111,7 +107,6 @@ priv extern service AppKitRaw {
     @objc_class("NSImage") fn nsimage() -> ObjH
     @objc("imageWithSystemSymbolName:accessibilityDescription:") fn system_image(cls: ObjH, name: ObjH, desc: ObjH) -> Option<ObjH>
     @objc("setTemplate:") fn image_set_template(obj: ObjH, value: u8)
-    @objc("initWithContentsOfFile:") fn image_init_file(obj: ObjH, path: ObjH) -> ObjH
 
     @objc_class("NSStatusBar") fn nsstatusbar() -> ObjH
     @objc("systemStatusBar") fn system_status_bar(cls: ObjH) -> ObjH
@@ -133,7 +128,11 @@ priv extern service AppKitRaw {
 
     @objc_class("NSTimer") fn nstimer() -> ObjH
     @objc("timerWithTimeInterval:target:selector:userInfo:repeats:") fn timer_with_interval(cls: ObjH, interval: f64, target: ObjH, sel: objc.ObjcSel, info: ObjH, repeats: u8) -> ObjH
-    @objc("invalidate") fn timer_invalidate(obj: ObjH)
+
+    @objc_class("NSPasteboard") fn nspasteboard() -> ObjH
+    @objc("generalPasteboard") fn pasteboard_general(cls: ObjH) -> ObjH
+    @objc("clearContents") fn pasteboard_clear(obj: ObjH) -> i64
+    @objc("setString:forType:") fn pasteboard_set_string(obj: ObjH, value: ObjH, ptype: ObjH) -> u8
 }
 
 pub extern service CommandRaw {
@@ -147,11 +146,6 @@ pub extern service CommandRaw {
 pub extern service ButtonRaw {
     @objc("setImage:") fn button_set_image(obj: ObjH, image: ObjH)
     @objc("setToolTip:") fn button_set_tooltip(obj: ObjH, tip: ObjH)
-    @objc("setTitle:") fn button_set_title(obj: ObjH, title: ObjH)
-    @objc("setEnabled:") fn button_set_enabled(obj: ObjH, value: u8)
-    @objc("setState:") fn button_set_state(obj: ObjH, state: i64)
-    @objc("setTarget:") fn button_set_target(obj: ObjH, target: ObjH)
-    @objc("setAction:") fn button_set_action(obj: ObjH, sel: objc.ObjcSel)
 }
 
 priv extern service ServiceManagementRaw {
@@ -179,7 +173,7 @@ priv extern service DispatchRaw {
 
 priv extern service WindowRaw {
     @objc_class("NSWindow") fn nswindow() -> ObjH
-    @objc("initWithContentRect:styleMask:backing:defer:") fn window_init(obj: ObjH, rect: objc.CgRect, style: u64, backing: u64, defer: u8) -> Option<ObjH>
+    @objc("initWithContentRect:styleMask:backing:defer:") fn window_init(obj: ObjH, move rect: objc.CgRect, style: u64, backing: u64, defer: u8) -> Option<ObjH>
     @objc("setTitle:") fn window_set_title(obj: ObjH, title: ObjH)
     @objc("setTitleVisibility:") fn window_set_title_visibility(obj: ObjH, visibility: i64)
     @objc("setTitlebarAppearsTransparent:") fn window_set_titlebar_transparent(obj: ObjH, value: u8)
@@ -189,20 +183,36 @@ priv extern service WindowRaw {
     @objc("setContentView:") fn window_set_content_view(obj: ObjH, view: ObjH)
     @objc("center") fn window_center(obj: ObjH)
     @objc("makeKeyAndOrderFront:") fn window_show(obj: ObjH, sender: Option<ObjH>)
+    @objc("orderFrontRegardless") fn window_order_front_regardless(obj: ObjH)
     @objc("close") fn window_close(obj: ObjH)
     @objc("isVisible") fn window_is_visible(obj: ObjH) -> u8
 }
 
 priv extern service ViewRaw {
     @objc_class("NSView") fn nsview() -> ObjH
-    @objc("initWithFrame:") fn view_init(obj: ObjH, frame: objc.CgRect) -> ObjH
-    @objc("setFrame:") fn view_set_frame(obj: ObjH, frame: objc.CgRect)
+    @objc_class("NSScrollView") fn nsscrollview() -> ObjH
+    @objc_class("NSTextView") fn nstextview() -> ObjH
+    @objc("initWithFrame:") fn view_init(obj: ObjH, move frame: objc.CgRect) -> ObjH
+    @objc("setFrame:") fn view_set_frame(obj: ObjH, move frame: objc.CgRect)
     @objc("addSubview:") fn view_add_subview(obj: ObjH, view: ObjH)
+    @objc("setBorderType:") fn scroll_set_border_type(obj: ObjH, value: u64)
+    @objc("setHasVerticalScroller:") fn scroll_set_has_vertical_scroller(obj: ObjH, value: u8)
+    @objc("setAutohidesScrollers:") fn scroll_set_autohides_scrollers(obj: ObjH, value: u8)
+    @objc("setDrawsBackground:") fn view_set_draws_background(obj: ObjH, value: u8)
+    @objc("setBackgroundColor:") fn view_set_background_color(obj: ObjH, color: ObjH)
+    @objc("setDocumentView:") fn scroll_set_document_view(obj: ObjH, view: ObjH)
+    @objc("setEditable:") fn text_set_editable(obj: ObjH, value: u8)
+    @objc("setRichText:") fn text_set_rich_text(obj: ObjH, value: u8)
+    @objc("setString:") fn text_set_string(obj: ObjH, text: ObjH)
+    @objc("setHorizontallyResizable:") fn text_set_horizontally_resizable(obj: ObjH, value: u8)
+    @objc("setVerticallyResizable:") fn text_set_vertically_resizable(obj: ObjH, value: u8)
+    @objc("textContainer") fn text_container(obj: ObjH) -> Option<ObjH>
+    @objc("setWidthTracksTextView:") fn container_set_width_tracks(obj: ObjH, value: u8)
 }
 
 priv extern service ControlRaw {
     @objc_class("NSButton") fn nsbutton() -> ObjH
-    @objc("initWithTitle:target:action:") fn button_init(obj: ObjH, title: ObjH, target: ObjH, action: objc.ObjcSel) -> ObjH
+    @objc("buttonWithTitle:target:action:") fn button_with_title(cls: ObjH, title: ObjH, target: ObjH, action: objc.ObjcSel) -> ObjH
     @objc_class("NSSwitch") fn nsswitch() -> ObjH
     @objc_class("NSTextField") fn nstextfield() -> ObjH
     @objc("labelWithString:") fn label_with_string(cls: ObjH, text: ObjH) -> ObjH
@@ -212,22 +222,19 @@ priv extern service ControlRaw {
     @objc("systemFontOfSize:") fn system_font(cls: ObjH, size: f64) -> ObjH
     @objc("boldSystemFontOfSize:") fn bold_system_font(cls: ObjH, size: f64) -> ObjH
     @objc_class("NSColor") fn nscolor() -> ObjH
-    @objc("labelColor") fn color_label(cls: ObjH) -> ObjH
     @objc("secondaryLabelColor") fn color_secondary(cls: ObjH) -> ObjH
     @objc("tertiaryLabelColor") fn color_tertiary(cls: ObjH) -> ObjH
-    @objc("controlAccentColor") fn color_accent(cls: ObjH) -> ObjH
     @objc("systemRedColor") fn color_red(cls: ObjH) -> ObjH
+    @objc("textColor") fn color_text(cls: ObjH) -> ObjH
+    @objc("textBackgroundColor") fn color_text_background(cls: ObjH) -> ObjH
     @objc("setState:") fn control_set_state(obj: ObjH, state: i64)
     @objc("state") fn control_state(obj: ObjH) -> i64
     @objc("setEnabled:") fn control_set_enabled(obj: ObjH, value: u8)
     @objc("setHidden:") fn control_set_hidden(obj: ObjH, value: u8)
-    @objc("setTitle:") fn control_set_title(obj: ObjH, title: ObjH)
     @objc("setStringValue:") fn control_set_string(obj: ObjH, text: ObjH)
     @objc("setFont:") fn control_set_font(obj: ObjH, font: ObjH)
     @objc("setTextColor:") fn control_set_text_color(obj: ObjH, color: ObjH)
     @objc("setAlignment:") fn control_set_alignment(obj: ObjH, alignment: i64)
-    @objc("setMaximumNumberOfLines:") fn control_set_max_lines(obj: ObjH, lines: i64)
-    @objc("setPreferredMaxLayoutWidth:") fn control_set_preferred_width(obj: ObjH, width: f64)
     @objc("setSelectable:") fn control_set_selectable(obj: ObjH, value: u8)
     @objc("setKeyEquivalent:") fn control_set_key_equivalent(obj: ObjH, key: ObjH)
     @objc("setBordered:") fn control_set_bordered(obj: ObjH, value: u8)
@@ -282,16 +289,8 @@ pub fn objc_to_str(s: ObjH) -> str needs { FoundationRaw, std.mem.Arena } {
     }
 }
 
-pub fn nsnumber_ll(v: i64) -> ObjH needs { FoundationRaw } {
-    FoundationRaw.number_ll(FoundationRaw.nsnumber(), v)
-}
-
 pub fn nsnumber_bool(v: bool) -> ObjH needs { FoundationRaw } {
     FoundationRaw.number_bool(FoundationRaw.nsnumber(), if v { 1u8 } else { 0u8 })
-}
-
-pub fn nsnumber_ull(v: u64) -> ObjH needs { FoundationRaw } {
-    FoundationRaw.number_ull(FoundationRaw.nsnumber(), v)
 }
 
 pub fn set_item_state(item: ObjH, on: bool) needs { AppKitRaw } {

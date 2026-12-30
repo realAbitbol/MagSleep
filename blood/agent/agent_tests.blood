@@ -1,0 +1,18 @@
+namespace magsleep.agent
+
+test "agent CLI maps commands and rejects unknown names" {
+    match command_for_name("done") {
+        .Some(cmd) => assert cmd == magsleep.core.CMD_AGENT_DONE,
+        .None => assert false,
+    }
+    match command_for_name("needs-input") {
+        .Some(cmd) => assert cmd == magsleep.core.CMD_AGENT_NEEDS_INPUT,
+        .None => assert false,
+    }
+    match command_for_name("clear") {
+        .Some(cmd) => assert cmd == magsleep.core.CMD_AGENT_CLEAR,
+        .None => assert false,
+    }
+    assert command_for_name("working").is_none()
+    assert command_for_name("").is_none()
+}

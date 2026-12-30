@@ -1,0 +1,354 @@
+# MagSleep agent notifications
+
+MagSleep can blink the MagSafe LED as a status light for an AI agent running on the same Mac:
+
+| Command | LED | When to call it | Lifetime |
+|---|---|---|---|
+| `needs-input` | Amber blink | Immediately before asking the user for a choice, permission, approval, or clarification | Persists up to 5 minutes or until `clear`; a `done` overlay does not clear it |
+| `done` | Green blink | When a task or turn is complete and you are waiting for the user | 5 seconds; a waiting `needs-input` then resumes in amber |
+| `clear` | Off / selected mode | When the user answers and you resume work, or the task is cancelled, aborted, or exits | Immediate |
+
+There is one global signal. `needs-input` persists for up to 5 minutes, then auto-clears; `done` overlays green for 5 seconds, then any waiting `needs-input` resumes; a new `needs-input` cancels an active `done`; `clear` clears both. Signals are ignored only while MagSleep is quit/suspended (the CLI exits 0). With the cable unplugged or the Mac asleep, the signal is still recorded in helper state and is shown when the LED is controllable again; an unexpired `done` applies on reconnect, while an unexpired `needs-input` persists. Best-effort only: never fail a task because a notification command fails.
+
+## CLI
+
+```sh
+AGENT=/Applications/MagSleep.app/Contents/Resources/magsleep-agent
+if [ ! -x "$AGENT" ]; then
+  APP="$(mdfind 'kMDItemCFBundleIdentifier == "com.magsleep.MagSleep"' | head -1)"
+  AGENT="$APP/Contents/Resources/magsleep-agent"
+fi
+```
+
+Run it as your normal user, not with `sudo`. In hook configurations that do not run a shell, use the absolute path:
+
+```text
+/Applications/MagSleep.app/Contents/Resources/magsleep-agent
+```
+
+If MagSleep is in another location, replace that path with the real `MagSleep.app/Contents/Resources/magsleep-agent` path.
+
+## Universal rules
+
+- Call `needs-input` once, immediately before asking for an approval, permission, choice, clarification, or any other human reply.
+- Call `done` when you finish a task or turn and hand control back to the user. Do not call it after every intermediate tool call or progress update.
+- Call `clear` when the user answers and you resume, when a task is cancelled/aborted/errors, or when a session ends.
+- Do not call `needs-input` repeatedly while waiting; one call is enough and it auto-clears after 5 minutes.
+- Call `clear` when a new prompt or resumption starts (the hook setups below do this automatically). A `done` that was already shown is replaced by `needs-input` if you ask a question.
+- There are no `source`, `session`, or `working` commands or flags: MagSleep has one LED and one global signal.
+
+## Setup by agent
+
+The CLI contract is identical everywhere. The sections below map it to each agent's native lifecycle mechanism. If MagSleep is not at `/Applications/MagSleep.app`, update the path in the config.
+
+### omp
+
+Create `~/.omp/agent/extensions/magsleep.ts` (or load it with `omp --extension /path/to/magsleep.ts`):
+
+```ts
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { execFile } from "node:child_process";
+
+const AGENT = "/Applications/MagSleep.app/Contents/Resources/magsleep-agent";
+function signal(state: string) {
+  execFile(AGENT, [state], () => {});
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.on("input", () => { signal("clear"); });
+  pi.on("tool_approval_requested", () => { signal("needs-input"); });
+  pi.on("tool_approval_resolved", () => { signal("clear"); });
+  pi.on("agent_end", () => { signal("done"); });
+  pi.on("session_shutdown", () => { signal("clear"); });
+}
+```
+
+omp can also load a project or global `AGENTS.md` rule instead of an extension; in that case include the universal rules above in the file.
+
+### OpenCode (2.5.x plugin API)
+
+Create `.opencode/plugins/magsleep.js` in the project or `~/.config/opencode/plugins/magsleep.js` globally:
+
+```js
+import { execFile } from "node:child_process";
+
+const AGENT = "/Applications/MagSleep.app/Contents/Resources/magsleep-agent";
+const signal = (state) =>
+  new Promise((resolve) => execFile(AGENT, [state], () => resolve()));
+
+export default {
+  id: "magsleep",
+  server: async () => ({
+    "chat.message": async () => { await signal("clear"); },
+    event: async ({ event }) => {
+      if (event.type === "permission.asked" || event.type === "question.asked") {
+        await signal("needs-input");
+      } else if (
+        event.type === "permission.replied" ||
+        event.type === "question.replied" ||
+        event.type === "question.rejected"
+      ) {
+        await signal("clear");
+      } else if (event.type === "session.idle") {
+        await signal("done");
+      } else if (event.type === "session.error" || event.type === "session.deleted") {
+        await signal("clear");
+      }
+    },
+  }),
+  setup: async () => {},
+};
+```
+
+OpenCode also reads project/global `AGENTS.md`; adding the universal rules there covers instruction-only operation.
+
+### Hermes Agent
+
+Add shell hooks to `~/.hermes/config.yaml`:
+
+```yaml
+hooks:
+  pre_llm_call:
+    - command: "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear"
+  on_human_input_request:
+    - command: "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input"
+  on_human_input_resolved:
+    - command: "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear"
+  post_llm_call:
+    - command: "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done"
+  agent_loop_stopped:
+    - command: "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear"
+```
+
+`command` is parsed with `shlex.split` and run without a shell, so the absolute executable path and one argument work as written. Verify with `hermes hooks list` and `hermes hooks test` (Hermes may ask for first-use consent for each hook event/command). Do not set `fail_closed`: these notifications are observers and must not block the agent.
+
+### Claude Code
+
+Add to `.claude/settings.json` in the project or `~/.claude/settings.json` globally:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion|ExitPlanMode",
+        "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }]
+      }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }] }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }]
+      }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done" }] }
+    ],
+    "Interrupt": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ]
+  }
+}
+```
+
+`PreToolUse` with the `AskUserQuestion|ExitPlanMode` matcher covers Claude Code's question and plan-approval prompts, which do not pass through `PermissionRequest`. Claude Code also reads project/global `CLAUDE.md`; include the universal rules there for instruction-only behavior in addition to hooks.
+
+### Codex CLI
+
+Create `~/.codex/hooks.json` (or `~/.codex/config.toml` `[hooks]` tables):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "request_user_input|request_user_input_async",
+        "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }]
+      }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done" }] }
+    ],
+    "Interrupt": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ]
+  }
+}
+```
+
+`PreToolUse` with the `request_user_input|request_user_input_async` matcher covers Codex's ask-user prompts, which do not pass through `PermissionRequest`. Project-local `.codex/hooks.json` is loaded only for trusted projects; user-level `~/.codex/hooks.json` always applies. Codex also reads `AGENTS.md`.
+
+### Cursor
+
+Create `~/.cursor/hooks.json` (all projects) or `.cursor/hooks.json` (one project):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      { "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }
+    ],
+    "stop": [
+      { "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done" }
+    ],
+    "sessionEnd": [
+      { "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }
+    ]
+  }
+}
+```
+
+Cursor does not define a permission-request hook event, so `needs-input` is handled by an always-applied rule. Create `.cursor/rules/magsleep.mdc`:
+
+```mdc
+---
+description: MagSleep agent notifications
+alwaysApply: true
+---
+Before asking the user for a choice, approval, permission, or clarification, run:
+`/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input`
+When you finish and wait for the user, run:
+`/Applications/MagSleep.app/Contents/Resources/magsleep-agent done`
+When the user answers and you resume, or when the task is cancelled, run:
+`/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear`
+```
+
+### GitHub Copilot CLI
+
+Create `~/.copilot/hooks/magsleep.json` or `.github/hooks/magsleep.json`:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "userPromptSubmitted": [
+      { "type": "command", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear", "timeoutSec": 5 }
+    ],
+    "preToolUse": [
+      { "type": "command", "matcher": "ask_user", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input", "timeoutSec": 5 }
+    ],
+    "permissionRequest": [
+      { "type": "command", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input", "timeoutSec": 5 }
+    ],
+    "agentStop": [
+      { "type": "command", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done", "timeoutSec": 5 }
+    ],
+    "errorOccurred": [
+      { "type": "command", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear", "timeoutSec": 5 }
+    ],
+    "sessionEnd": [
+      { "type": "command", "bash": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear", "timeoutSec": 5 }
+    ]
+  }
+}
+```
+
+Copilot CLI's `preToolUse` matcher `ask_user` covers clarifying questions; its `permissionRequest` hook runs before the tool-approval prompt. Exiting 0 without a decision leaves the normal prompt in place. Copilot also reads `.github/copilot-instructions.md`.
+
+### Gemini CLI
+
+Add to `~/.gemini/settings.json` or project `.gemini/settings.json`:
+
+```json
+{
+  "hooks": {
+    "BeforeAgent": [
+      { "hooks": [{ "name": "magsleep-clear", "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ],
+    "BeforeTool": [
+      { "matcher": "ask_user", "hooks": [{ "name": "magsleep-ask-user", "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }] }
+    ],
+    "Notification": [
+      { "hooks": [{ "name": "magsleep-needs-input", "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent needs-input" }] }
+    ],
+    "AfterAgent": [
+      { "hooks": [{ "name": "magsleep-done", "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent done" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "name": "magsleep-clear", "type": "command", "command": "/Applications/MagSleep.app/Contents/Resources/magsleep-agent clear" }] }
+    ]
+  }
+}
+```
+
+`BeforeTool` with the `ask_user` matcher covers Gemini CLI's choice/text questions; `Notification` catches notification prompts. Gemini CLI also reads project `GEMINI.md`.
+
+### Windsurf / Cascade
+
+Windsurf has no permission-prompt hook event. Add the universal rules to `.windsurf/rules/magsleep.md` (or the newer `.devin/rules/magsleep.md`; global rules live at `~/.devin/global_rules.md`). The model calls the CLI itself. Cascade hooks can automate command events, but do not fire reliably for human-approval prompts.
+
+### Cline
+
+Add the universal rules to `.clinerules` or `.clinerules/magsleep.md`. Cline has no lifecycle hook API for these transitions; the model calls the CLI.
+
+### Roo Code
+
+Add the universal rules to `.roo/rules/magsleep.md` (and optionally `.roo/rules-{mode}/magsleep.md` for a specific mode). Roo has no lifecycle hook API for these transitions; the model calls the CLI.
+
+### Continue
+
+Add the universal rules to `.continue/rules/magsleep.md`. Continue has no lifecycle hook API for these transitions; the model calls the CLI.
+
+### Zed
+
+Add the universal rules to a project `.rules` file (Zed reads the first matching instruction file, `.rules` first) or `~/.config/zed/AGENTS.md`. Zed has no lifecycle hook API for these transitions; the model calls the CLI.
+
+### Aider
+
+Add the universal rules to `CONVENTIONS.md` and load it in `.aider.conf.yml`:
+
+```yaml
+read:
+  - CONVENTIONS.md
+```
+
+Aider has no lifecycle hook API. For automatic clear/done around a session, wrap it:
+
+```sh
+#!/bin/sh
+AGENT=/Applications/MagSleep.app/Contents/Resources/magsleep-agent
+"$AGENT" clear
+aider "$@"
+status=$?
+if [ "$status" -eq 0 ]; then
+  "$AGENT" done
+else
+  "$AGENT" clear
+fi
+exit "$status"
+```
+
+The model still calls `needs-input` from the `CONVENTIONS.md` instruction before asking the user.
+
+### Any other agent
+
+Put this block in its persistent instructions:
+
+```text
+MagSleep agent notifications: use /Applications/MagSleep.app/Contents/Resources/magsleep-agent.
+Run `needs-input` immediately before asking me for approval, permission, a choice, or clarification.
+Run `done` when you finish a task or turn and wait for me.
+Run `clear` when I answer and you resume, or when the task is cancelled, aborted, or exits.
+One global signal: needs-input auto-clears after 5 minutes; done overlays green for 5 seconds; clear clears both.
+```
+
+If the agent has a lifecycle hook/plugin system, wire the four transitions to it as shown above. If it has none, the instruction block is the integration: the model runs the CLI with its shell tool.

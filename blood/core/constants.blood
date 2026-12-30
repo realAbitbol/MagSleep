@@ -14,6 +14,13 @@ pub const CMD_MODE_SLEEP: str = "mode:sleep"
 pub const CMD_MODE_NIGHT_SCHEDULE: str = "mode:nightSchedule"
 pub const CMD_MODE_ALWAYS_OFF: str = "mode:alwaysOff"
 pub const CMD_SUSPEND: str = "suspend"
+pub const CMD_AGENT_DONE: str = "agent:done"
+pub const CMD_AGENT_NEEDS_INPUT: str = "agent:needsInput"
+pub const CMD_AGENT_CLEAR: str = "agent:clear"
+
+pub fn is_agent_signal_command(cmd: str) -> bool {
+    cmd == CMD_AGENT_DONE || cmd == CMD_AGENT_NEEDS_INPUT || cmd == CMD_AGENT_CLEAR
+}
 
 @derive(Copy, Eq, Show)
 pub enum OperationMode {
