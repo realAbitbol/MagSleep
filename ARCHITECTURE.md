@@ -2,7 +2,7 @@
 
 ## Pattern Overview
 
-Two-process daemon architecture written in Blood 0.0.26: an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket with newline-delimited JSON, sharing `magsleep.core`.
+Two-process daemon architecture written in Blood 0.0.28: an unprivileged AppKit menu bar app paired with a privileged root LaunchDaemon, communicating over a unix-domain socket with newline-delimited JSON, sharing `magsleep.core`.
 
 Key characteristics:
 - **Unprivileged app + privileged daemon split.** The app performs only a read-only AppleSMC capability probe at launch; all SMC writes live in the helper. Privileged install/uninstall run bundled shell scripts via `osascript` with a clean, explicit environment; exclusive mode changes are socket requests, and quitting the app sends a suspend request that restores the LED to macOS.

@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.9] - 2026-12-30
+
+### Changed
+
+- Updated the pinned Blood toolchain from 0.0.26 to 0.0.28 and rebuilt the app and helper with it. `blood rewrite --to 0.0.28 --from 0.0.26 --apply` reported zero source changes; the removed or changed 0.0.27–0.0.28 APIs are unused by MagSleep.
+
 ## [1.4.8] - 2026-12-29
 
 ### Changed

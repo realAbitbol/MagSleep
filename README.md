@@ -11,7 +11,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 
 ![Platform](https://img.shields.io/badge/macOS-15%2B-blue)
 ![Arch](https://img.shields.io/badge/Apple%20Silicon-arm64-black)
-![Language](https://img.shields.io/badge/Blood-0.0.26-orange)
+![Language](https://img.shields.io/badge/Blood-0.0.28-orange)
 ![License](https://img.shields.io/badge/personal%20use-welcome-lightgrey)
 
 <!-- VT_BADGE -->
@@ -36,7 +36,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 
 ## Why Blood?
 
-MagSleep is written in **Blood 0.0.26**. The menu-bar app is a native arm64 AppKit executable built by Blood, talking to AppKit, Foundation and the macOS runtime through direct Objective-C bindings. No Swift sources, SwiftPM dependencies, or Swift runtime linkage.
+MagSleep is written in **Blood 0.0.28**. The menu-bar app is a native arm64 AppKit executable built by Blood, talking to AppKit, Foundation and the macOS runtime through direct Objective-C bindings. No Swift sources, SwiftPM dependencies, or Swift runtime linkage.
 
 Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
 
@@ -91,7 +91,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.8.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.4.9.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -211,19 +211,19 @@ accessibility reports are welcome.
 
 # For developers
 
-> MagSleep is written in **Blood 0.0.26** (workspace `workspace.blood`; packages under `blood/`). There are no Swift or SwiftPM sources. The app is an AppKit menu bar app using Objective-C runtime bindings; Sparkle is runtime-loaded from `Contents/Frameworks/Sparkle.framework`; the app icon is the static `packaging/AppIcon.icns`.
+> MagSleep is written in **Blood 0.0.28** (workspace `workspace.blood`; packages under `blood/`). There are no Swift or SwiftPM sources. The app is an AppKit menu bar app using Objective-C runtime bindings; Sparkle is runtime-loaded from `Contents/Frameworks/Sparkle.framework`; the app icon is the static `packaging/AppIcon.icns`.
 
 ## Building from source
 
-Building requires **Blood 0.0.26** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
+Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
 
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.4.8    # build dist/MagSleep.app
+make app VERSION=1.4.9    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.4.8    # dist/MagSleep-1.4.8.dmg
+make dmg VERSION=1.4.9    # dist/MagSleep-1.4.9.dmg
 ```
 
 ## Build targets

@@ -4,7 +4,7 @@
 
 ```
 MagSleep/
-├── workspace.blood            # Blood workspace manifest (toolchain 0.0.26)
+├── workspace.blood            # Blood workspace manifest (toolchain 0.0.28)
 ├── package.lock               # Locked dependency metadata
 ├── blood/
 │   ├── core/                  # magsleep.core shared library + sibling tests

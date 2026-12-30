@@ -7,7 +7,7 @@
 
 ## Project
 
-macOS menu bar app (AppKit) that turns off the MagSafe LED on sleep, restores on wake, and can keep it off. Apple Silicon (arm64) only, macOS 15.0+, written in **Blood 0.0.26** (Clang 16+ required). The app loads Sparkle 2.10.0 at runtime from the bundled framework; no Swift sources or SwiftPM remain.
+macOS menu bar app (AppKit) that turns off the MagSafe LED on sleep, restores on wake, and can keep it off. Apple Silicon (arm64) only, macOS 15.0+, written in **Blood 0.0.28** (Clang 16+ required). The app loads Sparkle 2.10.0 at runtime from the bundled framework; no Swift sources or SwiftPM remain.
 
 ## Structure
 
@@ -73,7 +73,7 @@ magsleep-helper (root LaunchDaemon)
 
 ## Notes
 
-- Never add Swift, SwiftLint, Lethen or SwiftPM dependencies; Blood 0.0.26 + vendored objc only.
+- Never add Swift, SwiftLint, Lethen or SwiftPM dependencies; Blood 0.0.28 + vendored objc only.
 - Blood has no `import`; use fully qualified `magsleep.core.*` / `objc.*` names and declare dependencies in `package.blood`.
 - `@objc` nullable object returns must be `Option<ObjH>`; passing a null handle where AppKit expects nil traps, so pass non-null objects or use Option parameters.
 - `serve`/privileged operations during verification are manual only; do not auto-install or modify the installed helper without user approval.
