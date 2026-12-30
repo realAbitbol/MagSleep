@@ -68,7 +68,7 @@ MagSleep is ad-hoc signed, so macOS may quarantine the downloaded app on first l
 MagSleep is written in **Blood 0.0.28**: a native arm64 AppKit executable with direct Objective-C bindings and no Swift sources, SwiftPM dependencies, or Swift runtime linkage. Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
 
 - **Smaller app bundle**: about **4.6 MB** vs **5.2 MB** (~11% smaller, Sparkle framework included; the optimized app binary is ~423 KB vs ~571 KB, and the helper ~372 KB vs ~384 KB)
-- **Lower memory**: about **78–79 MB RSS** vs **90–98 MB RSS** (~13–20% less) while idle, with about **31 MB physical footprint** (RSS includes shared AppKit/Sparkle/Foundation pages; measured before the final LTO/size optimization, so the optimized build should be the same or slightly lower).
+- **Lower memory**: about **68–74 MB RSS** vs **90–98 MB RSS** (~24–31% less) while idle, with about **17–19 MB physical footprint** (RSS includes shared AppKit/Sparkle/Foundation pages; measured on the 1.5.0 build).
 
 ## Support and contributing
 
