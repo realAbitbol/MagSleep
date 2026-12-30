@@ -21,7 +21,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 </div>
 
 <div align="center">
-<img width="440" height="522" alt="MagSleep menu bar menu showing Sleep Mode, Night Schedule, Always Off, Launch at Login, Check for Updates, Set agent notifications, Uninstall MagSleep, Buy me a coffee, About MagSleep, and Quit MagSleep" src="Documentation/menu.png" />
+<img width="440" height="522" alt="MagSleep menu bar menu showing Sleep Mode, Night Schedule, Always Off, Launch at Login, Check for Updates, Set agent notifications, Uninstall MagSleep, Buy me a coffee, About MagSleep, and Quit MagSleep" src="Documentation/menu-1.5.0.png" />
 </div>
 
 ## Features
