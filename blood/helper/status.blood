@@ -26,7 +26,12 @@ priv fn status_json_string(mut out: std.text.Builder, s: str) {
     out.push_byte('"')
 }
 
-pub fn status_json(content_hash: Option<str>, config: magsleep.core.DaemonConfig, revision: Option<str>) -> str {
+pub fn status_json(
+    content_hash: Option<str>,
+    config: magsleep.core.DaemonConfig,
+    revision: Option<str>,
+    magsafe_connected: Option<bool>,
+) -> str {
     let out = std.text.Builder.with_capacity(256)
     out.push_str("{\"contentHash\":")
     match content_hash {
@@ -40,6 +45,11 @@ pub fn status_json(content_hash: Option<str>, config: magsleep.core.DaemonConfig
         .Some(rev) => status_json_string(mut out, rev)
         .None => out.push_str("null"),
     }
+    out.push_str(",\"magsafeConnected\":")
+    match magsafe_connected {
+        .Some(connected) => out.push_bool(connected)
+        .None => out.push_str("null"),
+    }
     out.push_str("}\n")
     out.finish()
 }
@@ -51,6 +61,6 @@ pub fn print_status() -> bool needs { magsleep.core.PosixSys } {
         .Some(path) => magsleep.core.hex_sha256_of_file(path)
         .None => .None
     }
-    let json = status_json(content_hash, config, revision)
+    let json = status_json(content_hash, config, revision, magsleep.core.magsafe_cable_connected())
     magsleep.core.write_all_str(1, json, 1000)
 }

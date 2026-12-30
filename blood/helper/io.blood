@@ -6,6 +6,7 @@ namespace magsleep.helper
 
 pub const POWER_CAN_SYSTEM_SLEEP: u32 = 0xe0000270
 pub const POWER_SYSTEM_WILL_SLEEP: u32 = 0xe0000280
+pub const POWER_SYSTEM_WILL_NOT_SLEEP: u32 = 0xe0000290
 pub const POWER_SYSTEM_HAS_POWERED_ON: u32 = 0xe0000300
 pub const DISPLAY_DEVICE_WILL_POWER_OFF: u32 = 0xe0000210
 pub const DISPLAY_DEVICE_HAS_POWERED_ON: u32 = 0xe0000230
@@ -79,7 +80,9 @@ pub extern service HelperSys {
         callback: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>,
         mut notifier: magsleep.core.U32Box,
     ) -> u32 = "IORegisterForSystemPower";
+    fn IODeregisterForSystemPower(mut notifier: magsleep.core.U32Box) -> i32 = "IODeregisterForSystemPower";
     fn IONotificationPortCreate(main_port: u32) -> u64 = "IONotificationPortCreate";
+    fn IONotificationPortDestroy(port: u64) = "IONotificationPortDestroy";
     fn IONotificationPortSetDispatchQueue(port: u64, queue: u64) = "IONotificationPortSetDispatchQueue";
     fn IOServiceAddInterestNotification(
         port: u64,
@@ -173,6 +176,12 @@ pub fn register_system_power(wake_write_fd: i32, queue: u64) -> Option<(u32, u64
     let notifier = magsleep.core.U32Box { value: 0 }
     let root = HelperSys.IORegisterForSystemPower(wake_write_fd.to_u64(), mut port, cb, mut notifier)
     if root == 0 || port.value == 0 {
+        if root != 0 {
+            let _ = HelperSys.IOServiceClose(root)
+        }
+        if port.value != 0 {
+            HelperSys.IONotificationPortDestroy(port.value)
+        }
         return .None
     }
     HelperSys.IONotificationPortSetDispatchQueue(port.value, queue)
@@ -198,12 +207,14 @@ pub fn register_legacy_display(wake_write_fd: i32, queue: u64) -> Option<(u64, u
     let cb = HelperSys.display_callback_ref()
     let interest = magsleep.core.PathC.from_str("IOGeneralInterest") ?? {
         let _ = HelperSys.IOObjectRelease(service)
+        HelperSys.IONotificationPortDestroy(port)
         return .None
     }
     let notifier = magsleep.core.U32Box { value: 0 }
     let status = HelperSys.IOServiceAddInterestNotification(port, service, interest, cb, wake_write_fd.to_u64(), mut notifier)
     let _ = HelperSys.IOObjectRelease(service)
     if status != 0 {
+        HelperSys.IONotificationPortDestroy(port)
         return .None
     }
     .Some((port, notifier.value))

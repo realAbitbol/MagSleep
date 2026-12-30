@@ -8,10 +8,11 @@ pub fn OperationMode.description(mode: OperationMode) -> str {
     }
 }
 
-pub fn describe_led_status(
+pub fn describe_led_status_with_cable(
     is_installed: bool,
     is_loaded: bool,
     mode: OperationMode,
+    magsafe_connected: bool,
 ) -> str {
     if !is_installed {
         return "not installed"
@@ -19,5 +20,16 @@ pub fn describe_led_status(
     if !is_loaded {
         return "helper not running"
     }
+    if !magsafe_connected {
+        return "dormant (MagSafe unplugged)"
+    }
     mode.description()
+}
+
+pub fn describe_led_status(
+    is_installed: bool,
+    is_loaded: bool,
+    mode: OperationMode,
+) -> str {
+    describe_led_status_with_cable(is_installed, is_loaded, mode, true)
 }

@@ -423,7 +423,9 @@ pub fn run_applescript(command: str, args: Vec<str>) -> (bool, str) needs { std.
     for arg in args {
         wrapped.push(arg.clone())
     }
-    let result = magsleep.core.run_bounded_process("/usr/bin/env", wrapped, 180.0)
+    // Keep the administrator authorization prompt interactive: killing osascript
+    // on a prompt timeout can leave a root shell running after the app reports failure.
+    let result = magsleep.core.run_bounded_process("/usr/bin/env", wrapped, 0.0)
     let ok = result.termination_status == 0 && !result.timed_out
     let detail = if result.timed_out {
         "osascript timed out"

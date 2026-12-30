@@ -20,6 +20,20 @@ pub fn send_command(command: str) -> (bool, str) needs { magsleep.core.PosixSys 
     (ok, err)
 }
 
+pub fn send_suspend_fast() -> bool needs { magsleep.core.PosixSys } {
+    try {
+        let response = magsleep.core.send_with_timeouts(
+            magsleep.core.CMD_SUSPEND,
+            magsleep.core.SOCKET_PATH,
+            150,
+            300,
+        )?
+        response.ok
+    } catch {
+        e => false
+    }
+}
+
 pub fn log_app_event(message: str) needs { std.sys.Env, std.sys.Fs, std.mem.Arena } {
     let home = match std.sys.Env.var("HOME") {
         .Some(value) => value
@@ -90,6 +104,16 @@ pub fn helper_status_details() -> (bool, bool, magsleep.core.OperationMode, Opti
     let running = magsleep.core.probe_default()
     let current = helper_file_is_current()
     (true, running, config.mode, current)
+}
+
+pub fn helper_status_summary() -> (bool, bool, magsleep.core.OperationMode) needs { magsleep.core.PosixSys } {
+    let installed = helper_files_present()
+    if !installed {
+        return (false, false, .Sleep)
+    }
+    let config = read_config()
+    let running = magsleep.core.probe_default()
+    (true, running, config.mode)
 }
 
 pub fn remove_preferences_domain() needs { FoundationRaw, std.mem.Arena } {

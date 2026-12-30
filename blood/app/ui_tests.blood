@@ -101,6 +101,14 @@ test "status menu stores expected items and hides Update Helper" {
         assert UiTestRaw.item_enabled(upgrade_applied.night_item) == 0
         assert UiTestRaw.item_enabled(upgrade_applied.always_off_item) == 0
         assert objc_to_str(UiTestRaw.item_tooltip(upgrade_applied.sleep_item) ?? ObjH.zero()) == TIP_MODE_NEEDS_UPGRADE
+
+        let dormant_base = AppContext { installed: true, loaded: true, mode: .AlwaysOff, magsafe_connected: false }
+        let dormant_state = build_status_ui(mut dormant_base)
+        let dormant_applied = apply_menu_state(mut dormant_state)
+        assert UiTestRaw.item_enabled(dormant_applied.sleep_item) == 1
+        assert objc_to_str(UiTestRaw.item_tooltip(dormant_applied.sleep_item) ?? ObjH.zero()) == TIP_MODE_DORMANT
+        assert objc_to_str(UiTestRaw.item_title(dormant_applied.version_item) ?? ObjH.zero()).contains("Dormant (MagSafe unplugged)")
+        assert UiTestRaw.item_state(dormant_applied.always_off_item) == 1
     }
 }
 

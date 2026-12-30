@@ -43,18 +43,20 @@ pub extern service AppCallbacks {
 }
 
 pub service StatusOps {
-    fn start(cmd_addr: u64, kind: u32) -> bool;
+    fn start(cmd_addr: u64, kind: u32, command: str) -> bool;
 }
 
 pub layer DarwinStatusOps: StatusOps needs { std.Unsafe, magsleep.core.PosixSys, DispatchRaw, AppCallbacks } {
-    fn start(cmd_addr: u64, kind: u32) -> bool {
+    fn start(cmd_addr: u64, kind: u32, command: str) -> bool {
         if cmd_addr == 0 {
             return false
         }
         let raw = magsleep.core.PosixSys.malloc(std.mem.size_of<StatusJob>())
         let ctx_ptr = std.ffi.Ptr.from_raw<u8>(raw.raw())
         let job_ptr = std.ffi.MutPtr.from_raw<StatusJob>(raw.raw())
-        job_ptr.write(StatusJob { cmd_addr: cmd_addr, kind: kind })
+        let initial = StatusJob { cmd_addr: cmd_addr, kind: kind }
+        initial.set_command(command)
+        job_ptr.write(initial)
         let queue = DispatchRaw.dispatch_get_global_queue(0, 0)
         DispatchRaw.dispatch_async_f(queue, ctx_ptr, AppCallbacks.status_work())
         true
@@ -79,20 +81,32 @@ pub fn status_work(ctx_ptr: std.ffi.Ptr<u8>) {
         let job_ptr = std.ffi.MutPtr.from_raw<StatusJob>(ctx_ptr.raw())
         let job = job_ptr.read()
         let updated = job
-        let (installed, running, mode, current) = helper_status_details()
-        updated.installed = installed
-        updated.running = running
-        updated.mode = mode
-        match current {
-            .Some(value) => {
-                updated.current_known = true
-                updated.current = value
-            }
-            .None => {}
-        }
         if job.kind == 1 {
-            let description = magsleep.core.describe_led_status(installed, running, mode)
+            let (installed, running, mode) = helper_status_summary()
+            updated.installed = installed
+            updated.running = running
+            updated.mode = mode
+            let description = magsleep.core.describe_led_status_with_cable(installed, running, mode, magsafe_connected_now() ?? true)
             updated.set_text(description)
+        } else if job.kind == 3 || job.kind == 4 {
+            let command = job.command_text()
+            let (ok, err, _ack) = send_command_with_config(command)
+            updated.ok = ok
+            if !ok {
+                updated.set_text(if err.len() > 0 { err } else { "The helper rejected the request" })
+            }
+        } else {
+            let (installed, running, mode, current) = helper_status_details()
+            updated.installed = installed
+            updated.running = running
+            updated.mode = mode
+            match current {
+                .Some(value) => {
+                    updated.current_known = true
+                    updated.current = value
+                }
+                .None => {}
+            }
         }
         job_ptr.write(updated)
         let _ = objc.dispatch_async_main_f(.Some(ctx_ptr), AppCallbacks.status_done())
@@ -124,12 +138,22 @@ pub fn status_done(ctx_opt: Option<std.ffi.Ptr<u8>>) {
         let job_ptr = std.ffi.MutPtr.from_raw<StatusJob>(ctx_ptr.raw())
         let job = job_ptr.read()
         let cmd = ObjH.from_raw(job.cmd_addr)
-        let result_obj = if job.kind == 1 {
-            nsstring_or_empty(job.text())
+        if job.kind == 3 || job.kind == 4 {
+            if !job.ok {
+                let msg = job.text()
+                let detail = if msg.len() > 0 { msg } else { "The helper rejected the request" }
+                CommandRaw.set_script_error_number(cmd, -1700)
+                CommandRaw.set_script_error_string(cmd, nsstring_or_empty(detail))
+            }
+            CommandRaw.resume_execution_result(cmd, .None)
         } else {
-            status_details_from_job(job)
+            let result_obj = if job.kind == 1 {
+                nsstring_or_empty(job.text())
+            } else {
+                status_details_from_job(job)
+            }
+            CommandRaw.resume_execution_result(cmd, .Some(result_obj))
         }
-        CommandRaw.resume_execution_result(cmd, .Some(result_obj))
         AppObjCRaw.objc_release(cmd)
         magsleep.core.PosixSys.free(std.ffi.MutPtr.from_raw<u8>(ctx_ptr.raw()))
     }
@@ -149,9 +173,32 @@ fn start_async_status(this: ObjH, kind: u32) -> ObjH needs {
     }
     let retained = AppObjCRaw.objc_retain(this)
     CommandRaw.suspend_execution(this)
-    if !StatusOps.start(retained.raw_id(), kind) {
+    if !StatusOps.start(retained.raw_id(), kind, "") {
         let fallback = if kind == 1 { get_status_command() } else { get_status_details_command() }
         CommandRaw.resume_execution_result(this, .Some(fallback))
+        AppObjCRaw.objc_release(retained)
+        return ObjH.zero()
+    }
+    ObjH.zero()
+}
+
+fn start_async_script_command(this: ObjH, kind: u32, command: str) -> ObjH needs {
+    magsleep.core.PosixSys,
+    FoundationRaw,
+    CommandRaw,
+    AppObjCRaw,
+    StatusOps,
+    std.mem.Arena,
+} {
+    if this.is_none() {
+        return ObjH.zero()
+    }
+    let retained = AppObjCRaw.objc_retain(this)
+    CommandRaw.suspend_execution(this)
+    if !StatusOps.start(retained.raw_id(), kind, command) {
+        CommandRaw.set_script_error_number(this, -1700)
+        CommandRaw.set_script_error_string(this, nsstring_or_empty("The helper request could not start"))
+        CommandRaw.resume_execution_result(this, .None)
         AppObjCRaw.objc_release(retained)
         return ObjH.zero()
     }
@@ -214,8 +261,10 @@ pub fn background_work(ctx_ptr: std.ffi.Ptr<u8>) {
                 updated.cancelled = is_cancellation(script_error)
             }
         } else if result.op == 3 {
+            updated.helper_fp = helper_fingerprint()
             updated.installed = helper_files_present()
             updated.loaded = if updated.installed { magsleep.core.probe_default() } else { false }
+            updated.magsafe_connected = magsafe_connected_now()
             if updated.installed {
                 match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
                     .Some(config) => {
@@ -237,6 +286,54 @@ pub fn background_work(ctx_ptr: std.ffi.Ptr<u8>) {
                             updated.upgrade_known = false
                         }
                     }
+                }
+            }
+        } else if result.op == 5 {
+            updated.helper_fp = helper_fingerprint()
+            updated.installed = helper_files_present()
+            updated.loaded = if updated.installed { magsleep.core.probe_default() } else { false }
+            if updated.installed && !updated.loaded {
+                updated.loaded = confirm_connection()
+            }
+            updated.magsafe_connected = magsafe_connected_now()
+            if updated.installed {
+                match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
+                    .Some(config) => {
+                        updated.has_config = true
+                        updated.mode = config.mode
+                    }
+                    .None => {}
+                }
+                match evaluate_upgrade() {
+                    .Some(is_current) => {
+                        updated.upgrade_evaluated = true
+                        updated.upgrade_known = true
+                        updated.helper_is_current = is_current
+                        updated.needs_upgrade = !is_current
+                    }
+                    .None => {
+                        updated.upgrade_evaluated = true
+                        updated.upgrade_known = false
+                    }
+                }
+                if updated.loaded {
+                    let command = result.command_text()
+                    let (ok, err, ack) = send_command_with_config(command)
+                    updated.command_ok = ok
+                    if ok {
+                        match ack {
+                            .Some(config) => {
+                                updated.has_ack = true
+                                updated.ack_mode = config.mode
+                            }
+                            .None => {}
+                        }
+                    } else {
+                        updated.set_error(err)
+                    }
+                } else {
+                    updated.command_ok = false
+                    updated.set_error("the helper did not become reachable")
                 }
             }
         } else if result.op == 4 {
@@ -295,16 +392,19 @@ pub fn background_done(ctx_opt: Option<std.ffi.Ptr<u8>>) {
         let result = result_ptr.read()
         let state_ptr = std.ffi.MutPtr.from_raw<AppContext>(result.state_addr)
         let state = state_ptr.read()
+        let original = state
         let updated = complete_background_operation(mut state, result)
-        state_ptr.write(updated)
+        write_state(result.state_addr, original, updated)
         magsleep.core.PosixSys.free(std.ffi.MutPtr.from_raw<u8>(ctx_ptr.raw()))
     }
     }
 }
 
-fn write_state(addr: u64, state: AppContext) needs { std.Unsafe } {
+fn write_state(addr: u64, original: AppContext, updated: AppContext) needs { std.Unsafe } {
     if addr != 0 {
-        std.ffi.MutPtr.from_raw<AppContext>(addr).write(state)
+        let ptr = std.ffi.MutPtr.from_raw<AppContext>(addr)
+        let current = ptr.read()
+        ptr.write(merge_context(original, updated, mut current))
     }
 }
 
@@ -425,17 +525,22 @@ pub fn app_finished(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _notification: st
         objc.Runtime,
     } {
         let (addr, state) = read_callback_state(this)
+        let original = state
         let updated = startup_checks(mut state)
-        write_state(addr, updated)
+        write_state(addr, original, updated)
     }
     }
 }
 
 @c_fn("ms_app_should_terminate")
-pub fn app_should_terminate(_this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> i64 {
-    provide { std.Unsafe, magsleep.core.PosixSys } {
+pub fn app_should_terminate(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) -> i64 {
+    provide { std.Unsafe, std.mem.Arena, objc.ClassRuntime, magsleep.core.PosixSys } {
+        let (_, state) = read_callback_state(this)
+        if state.is_installing {
+            return 0
+        }
         if magsleep.core.path_exists(magsleep.core.SOCKET_PATH) {
-            let _ = send_command(magsleep.core.CMD_SUSPEND)
+            let _ = send_suspend_fast()
         }
     }
     1
@@ -469,10 +574,11 @@ pub fn menu_action(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std.ffi.Pt
         objc.Runtime,
     } {
         let (addr, state) = read_callback_state(this)
+        let original = state
         let sender_h = ObjH.from_raw(sender.raw())
         let tag = AppKitRaw.item_tag(sender_h)
         let updated = handle_menu_action(mut state, tag)
-        write_state(addr, updated)
+        write_state(addr, original, updated)
     }
     }
 }
@@ -501,8 +607,9 @@ pub fn timer_fired(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _timer: std.ffi.Pt
         CommandRaw,
     } {
         let (addr, state) = read_callback_state(this)
+        let original = state
         let updated = timer_tick(mut state)
-        write_state(addr, updated)
+        write_state(addr, original, updated)
     }
     }
 }
@@ -534,8 +641,9 @@ pub fn onboarding_install_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender:
         CommandRaw,
     } {
         let (addr, state) = read_callback_state(this)
+        let original = state
         let updated = onboarding_install_action(mut state)
-        write_state(addr, updated)
+        write_state(addr, original, updated)
     }
     }
 }
@@ -575,10 +683,11 @@ pub fn onboarding_mode_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std
         CommandRaw,
     } {
         let (addr, state) = read_callback_state(this)
+        let original = state
         let sender_h = ObjH.from_raw(sender.raw())
         let tag = AppKitRaw.item_tag(sender_h)
         let updated = onboarding_mode_action(mut state, tag)
-        write_state(addr, updated)
+        write_state(addr, original, updated)
     }
 }
 
@@ -592,18 +701,20 @@ pub fn window_should_close_cb(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender
 
 @c_fn("ms_set_mode_impl")
 pub fn set_mode_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
-    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw, AppObjCRaw, DarwinStatusOps } {
         let self_h = ObjH.from_raw(this.raw())
-        let result = set_mode_command(self_h)
-        ptr_from_obj(result)
+        match set_mode_command_text(self_h) {
+            .Ok(cmd) => ptr_from_obj(start_async_script_command(self_h, 3, cmd)),
+            .Err(message) => ptr_from_obj(script_failure_obj(self_h, message)),
+        }
     }
 }
 
 @c_fn("ms_turn_off_impl")
 pub fn turn_off_impl(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel) -> Option<std.ffi.Ptr<u8>> {
-    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw } {
+    provide { std.Unsafe, std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, CommandRaw, AppObjCRaw, DarwinStatusOps } {
         let self_h = ObjH.from_raw(this.raw())
-        ptr_from_obj(turn_off_command(self_h))
+        ptr_from_obj(start_async_script_command(self_h, 4, turn_off_command_text()))
     }
 }
 
@@ -819,6 +930,7 @@ pub fn main() -> u8 {
         }
         state = build_status_ui(mut state)
         state = setup_sparkle(mut state)
+        state = apply_menu_state(mut state)
         set_ctx_ivar(delegate, ctx_addr)
         set_ctx_ivar(target, ctx_addr)
 

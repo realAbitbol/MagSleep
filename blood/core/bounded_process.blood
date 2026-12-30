@@ -34,15 +34,18 @@ priv fn append_capped(mut dest: std.bytes.Bytes, source: std.bytes.Bytes, limit:
     }
 }
 
-pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds: f64) -> BoundedProcessResult needs { std.sys.Process } {
+pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds: f64) -> BoundedProcessResult needs { std.sys.Process, PosixSys } {
     let cmd = std.sys.command(executable)
     for arg in arguments {
         std.sys.arg(mut cmd, arg)
     }
+    let unbounded = timeout_seconds <= 0.0
     let ns_f = timeout_seconds * 1_000_000_000.0
-    let ns = if ns_f < 1.0 { 1 } else { ns_f.to_u64() }
+    let ns = if unbounded { 0 } else if ns_f < 1.0 { 1 } else { ns_f.to_u64() }
+    let opts = std.sys.SpawnOptions.piped()
+    opts.own_group = true
     let child = try {
-        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        std.sys.spawn_io(cmd, opts)?
     } catch {
         e => {
             let timed = e.kind is .TimedOut
@@ -57,7 +60,7 @@ pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds
     }
     child.close_stdin()
     let started = std.perf.now_ns()
-    let deadline = if ns > std.u64.MAX - started { std.u64.MAX } else { started + ns }
+    let deadline = if unbounded { std.u64.MAX } else if ns > std.u64.MAX - started { std.u64.MAX } else { started + ns }
     let stdout = std.bytes.Bytes.new()
     let stderr = std.bytes.Bytes.new()
     let scratch_out = std.bytes.Bytes.with_capacity(65536)
@@ -116,6 +119,10 @@ pub fn run_bounded_process(executable: str, arguments: Vec<str>, timeout_seconds
         }
     }
     let final_status: i32 = if timed_out {
+        let pid = child.pid().to_i32()
+        if pid > 0 {
+            let _ = PosixSys.kill(0 - pid, 9)
+        }
         child.abort()
         137
     } else {

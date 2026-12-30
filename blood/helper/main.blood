@@ -28,7 +28,16 @@ pub fn main() -> u8 {
             }
         }
         if reset {
-            let _ = try { magsleep.core.MagSafeLED.set(.System)? } catch { e => () }
+            let ok = try {
+                magsleep.core.MagSafeLED.set(.System)?
+                true
+            } catch {
+                e => false
+            }
+            if !ok {
+                std.sys.Stdio.eprintln("magsleep-helper: error: failed to restore MagSafe LED to macOS control")
+                return 1
+            }
             return 0
         }
         if status {

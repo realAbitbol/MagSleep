@@ -35,7 +35,7 @@ APP="$DIST/MagSleep.app"
 
 DIRTY_SUFFIX=""
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-    && [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null || true)" ]; then
+    && [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null || true)" ]; then
     DIRTY_SUFFIX="-dirty"
 fi
 

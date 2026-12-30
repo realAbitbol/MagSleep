@@ -1,11 +1,34 @@
 namespace magsleep.app
 
 
+@derive(Copy, Eq)
+pub struct HelperFingerprint {
+    pub known: bool = false
+    pub ino: u64 = 0
+    pub size: i64 = 0
+    pub mtime_sec: i64 = 0
+    pub mtime_nsec: i64 = 0
+}
+
+pub fn helper_fingerprint() -> HelperFingerprint needs { magsleep.core.PosixSys } {
+    match magsleep.core.stat_path(magsleep.core.HELPER_BINARY_PATH) {
+        .Some(st) => HelperFingerprint {
+            known: true,
+            ino: st.ino,
+            size: st.size,
+            mtime_sec: st.mtime.sec,
+            mtime_nsec: st.mtime.nsec,
+        }
+        .None => HelperFingerprint {}
+    }
+}
+
 @derive(Copy)
 pub struct BackgroundResult {
     pub state_addr: u64 = 0
     pub op: u32 = 0
     pub flags: u32 = 0
+    pub magsafe_connected: Option<bool> = .None
     pub script_ok: bool = false
     pub connection_ok: bool = false
     pub cancelled: bool = false
@@ -24,6 +47,7 @@ pub struct BackgroundResult {
     pub command_ok: bool = false
     pub has_ack: bool = false
     pub ack_mode: magsleep.core.OperationMode = .Sleep
+    pub helper_fp: HelperFingerprint = HelperFingerprint {}
 }
 
 pub fn BackgroundResult.set_error(mut result: BackgroundResult, text: str) {
@@ -75,6 +99,7 @@ pub struct AppContext {
     pub installed: bool = false
     pub loaded: bool = false
     pub mode: magsleep.core.OperationMode = .Sleep
+    pub magsafe_connected: bool = true
     pub is_installing: bool = false
     pub waiting_for_daemon: bool = false
     pub needs_upgrade: bool = false
@@ -119,6 +144,122 @@ pub struct AppContext {
     pub updates_tooltip_available: bool = false
     pub mode_tooltip_reason: u8 = 0
     pub mode_tooltip_reason_valid: bool = false
+    pub version_title_dormant_set: bool = false
+    pub version_title_dormant: bool = false
+    pub helper_fp: HelperFingerprint = HelperFingerprint {}
+}
+
+priv fn obj_changed(a: ObjH, b: ObjH) -> bool {
+    a.raw_id() != b.raw_id()
+}
+
+priv fn bytes_eq_1024(a: [u8; 1024], b: [u8; 1024]) -> bool {
+    for i in 0..1024 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn bytes_eq_128(a: [u8; 128], b: [u8; 128]) -> bool {
+    for i in 0..128 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn bytes_eq_64(a: [u8; 64], b: [u8; 64]) -> bool {
+    for i in 0..64 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+// Applies only the fields changed between the callback's original snapshot
+// and its returned state. Concurrent heap updates made while a modal alert or
+// background completion ran are preserved instead of being overwritten.
+pub fn merge_context(original: AppContext, updated: AppContext, mut current: AppContext) -> AppContext {
+    if obj_changed(original.status_item, updated.status_item) { current.status_item = updated.status_item }
+    if obj_changed(original.menu, updated.menu) { current.menu = updated.menu }
+    if obj_changed(original.target, updated.target) { current.target = updated.target }
+    if obj_changed(original.app_delegate, updated.app_delegate) { current.app_delegate = updated.app_delegate }
+    if obj_changed(original.timer, updated.timer) { current.timer = updated.timer }
+    if obj_changed(original.update_controller, updated.update_controller) { current.update_controller = updated.update_controller }
+    if obj_changed(original.version_item, updated.version_item) { current.version_item = updated.version_item }
+    if obj_changed(original.sleep_item, updated.sleep_item) { current.sleep_item = updated.sleep_item }
+    if obj_changed(original.always_off_item, updated.always_off_item) { current.always_off_item = updated.always_off_item }
+    if obj_changed(original.launch_item, updated.launch_item) { current.launch_item = updated.launch_item }
+    if obj_changed(original.night_item, updated.night_item) { current.night_item = updated.night_item }
+    if obj_changed(original.check_updates_item, updated.check_updates_item) { current.check_updates_item = updated.check_updates_item }
+    if obj_changed(original.update_helper_item, updated.update_helper_item) { current.update_helper_item = updated.update_helper_item }
+    if obj_changed(original.uninstall_item, updated.uninstall_item) { current.uninstall_item = updated.uninstall_item }
+    if original.installed != updated.installed { current.installed = updated.installed }
+    if original.loaded != updated.loaded { current.loaded = updated.loaded }
+    if original.mode != updated.mode { current.mode = updated.mode }
+    if original.magsafe_connected != updated.magsafe_connected { current.magsafe_connected = updated.magsafe_connected }
+    if original.is_installing != updated.is_installing { current.is_installing = updated.is_installing }
+    if original.waiting_for_daemon != updated.waiting_for_daemon { current.waiting_for_daemon = updated.waiting_for_daemon }
+    if original.needs_upgrade != updated.needs_upgrade { current.needs_upgrade = updated.needs_upgrade }
+    if original.upgrade_known != updated.upgrade_known { current.upgrade_known = updated.upgrade_known }
+    if original.helper_is_current != updated.helper_is_current { current.helper_is_current = updated.helper_is_current }
+    if original.launches_at_login != updated.launches_at_login { current.launches_at_login = updated.launches_at_login }
+    if original.can_manage_launch_at_login != updated.can_manage_launch_at_login { current.can_manage_launch_at_login = updated.can_manage_launch_at_login }
+    if original.updates_available != updated.updates_available { current.updates_available = updated.updates_available }
+    if original.is_refreshing != updated.is_refreshing { current.is_refreshing = updated.is_refreshing }
+    if original.is_command_pending != updated.is_command_pending { current.is_command_pending = updated.is_command_pending }
+    if original.pending_startup != updated.pending_startup { current.pending_startup = updated.pending_startup }
+    if original.pending_recovery != updated.pending_recovery { current.pending_recovery = updated.pending_recovery }
+    if original.onboarding_active != updated.onboarding_active { current.onboarding_active = updated.onboarding_active }
+    if obj_changed(original.onboarding_window, updated.onboarding_window) { current.onboarding_window = updated.onboarding_window }
+    if obj_changed(original.onboarding_sleep_button, updated.onboarding_sleep_button) { current.onboarding_sleep_button = updated.onboarding_sleep_button }
+    if obj_changed(original.onboarding_always_button, updated.onboarding_always_button) { current.onboarding_always_button = updated.onboarding_always_button }
+    if obj_changed(original.onboarding_launch_switch, updated.onboarding_launch_switch) { current.onboarding_launch_switch = updated.onboarding_launch_switch }
+    if obj_changed(original.onboarding_install_button, updated.onboarding_install_button) { current.onboarding_install_button = updated.onboarding_install_button }
+    if obj_changed(original.onboarding_cancel_button, updated.onboarding_cancel_button) { current.onboarding_cancel_button = updated.onboarding_cancel_button }
+    if obj_changed(original.onboarding_status_label, updated.onboarding_status_label) { current.onboarding_status_label = updated.onboarding_status_label }
+    if original.onboarding_mode != updated.onboarding_mode { current.onboarding_mode = updated.onboarding_mode }
+    if original.onboarding_allows_close != updated.onboarding_allows_close { current.onboarding_allows_close = updated.onboarding_allows_close }
+    if original.recovery_started_ms != updated.recovery_started_ms { current.recovery_started_ms = updated.recovery_started_ms }
+    if original.state_addr != updated.state_addr { current.state_addr = updated.state_addr }
+    if original.pending_op != updated.pending_op { current.pending_op = updated.pending_op }
+    if original.pending_onboarding != updated.pending_onboarding { current.pending_onboarding = updated.pending_onboarding }
+    if original.pending_launch_choice != updated.pending_launch_choice { current.pending_launch_choice = updated.pending_launch_choice }
+    if original.pending_mode != updated.pending_mode { current.pending_mode = updated.pending_mode }
+    if original.last_probe_ms != updated.last_probe_ms { current.last_probe_ms = updated.last_probe_ms }
+    if original.last_config_mtime != updated.last_config_mtime { current.last_config_mtime = updated.last_config_mtime }
+    if original.last_config_mtime_nsec != updated.last_config_mtime_nsec { current.last_config_mtime_nsec = updated.last_config_mtime_nsec }
+    if !bytes_eq_1024(original.error_text_buf, updated.error_text_buf) {
+        for i in 0..1024 { current.error_text_buf[i] = updated.error_text_buf[i] }
+    }
+    if original.error_text_len != updated.error_text_len { current.error_text_len = updated.error_text_len }
+    if original.operation_cancelled != updated.operation_cancelled { current.operation_cancelled = updated.operation_cancelled }
+    if !bytes_eq_64(original.status_icon_symbol_buf, updated.status_icon_symbol_buf) {
+        for i in 0..64 { current.status_icon_symbol_buf[i] = updated.status_icon_symbol_buf[i] }
+    }
+    if original.status_icon_symbol_len != updated.status_icon_symbol_len { current.status_icon_symbol_len = updated.status_icon_symbol_len }
+    if !bytes_eq_128(original.status_icon_tooltip_buf, updated.status_icon_tooltip_buf) {
+        for i in 0..128 { current.status_icon_tooltip_buf[i] = updated.status_icon_tooltip_buf[i] }
+    }
+    if original.status_icon_tooltip_len != updated.status_icon_tooltip_len { current.status_icon_tooltip_len = updated.status_icon_tooltip_len }
+    if original.launch_tooltip_set != updated.launch_tooltip_set { current.launch_tooltip_set = updated.launch_tooltip_set }
+    if original.launch_tooltip_can_manage != updated.launch_tooltip_can_manage { current.launch_tooltip_can_manage = updated.launch_tooltip_can_manage }
+    if original.updates_tooltip_set != updated.updates_tooltip_set { current.updates_tooltip_set = updated.updates_tooltip_set }
+    if original.updates_tooltip_available != updated.updates_tooltip_available { current.updates_tooltip_available = updated.updates_tooltip_available }
+    if original.mode_tooltip_reason != updated.mode_tooltip_reason { current.mode_tooltip_reason = updated.mode_tooltip_reason }
+    if original.mode_tooltip_reason_valid != updated.mode_tooltip_reason_valid { current.mode_tooltip_reason_valid = updated.mode_tooltip_reason_valid }
+    if original.version_title_dormant_set != updated.version_title_dormant_set { current.version_title_dormant_set = updated.version_title_dormant_set }
+    if original.version_title_dormant != updated.version_title_dormant { current.version_title_dormant = updated.version_title_dormant }
+    if original.helper_fp != updated.helper_fp { current.helper_fp = updated.helper_fp }
+    current
+}
+
+pub fn magsafe_connected_now() -> Option<bool> needs { magsleep.core.PosixSys } {
+    magsleep.core.magsafe_cable_connected()
 }
 
 pub fn set_error_text(mut state: AppContext, text: str) {
@@ -227,6 +368,9 @@ pub fn status_title(state: AppContext) -> str {
     if state.needs_upgrade {
         return "Helper update available"
     }
+    if !state.magsafe_connected {
+        return "Dormant — MagSafe unplugged"
+    }
     match state.mode {
         .Sleep => "Sleep Mode Active"
         .NightSchedule => "Night Schedule Active"
@@ -243,6 +387,9 @@ pub fn status_symbol(state: AppContext) -> str {
     }
     if state.needs_upgrade {
         return "arrow.down.circle"
+    }
+    if !state.magsafe_connected {
+        return "cable.connector.slash"
     }
     match state.mode {
         .Sleep => "moon.zzz"
@@ -296,6 +443,8 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
         2
     } else if !state.loaded {
         3
+    } else if !state.magsafe_connected {
+        4
     } else {
         0
     }
@@ -312,6 +461,10 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
             AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
             AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
             AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_MODE_NOT_RUNNING))
+        } else if mode_reason == 4 {
+            AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_MODE_DORMANT))
+            AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_MODE_DORMANT))
+            AppKitRaw.item_set_tooltip(state.always_off_item, nsstring_or_empty(TIP_MODE_DORMANT))
         } else {
             AppKitRaw.item_set_tooltip(state.sleep_item, nsstring_or_empty(TIP_SLEEP))
             AppKitRaw.item_set_tooltip(state.night_item, nsstring_or_empty(TIP_NIGHT))
@@ -322,7 +475,7 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
     }
 
     set_item_state(state.launch_item, state.launches_at_login)
-    set_item_enabled(state.launch_item, state.can_manage_launch_at_login)
+    set_item_enabled(state.launch_item, state.can_manage_launch_at_login && actionable)
     let launch_tip = if state.can_manage_launch_at_login { TIP_LAUNCH } else { TIP_LAUNCH_UNAVAILABLE }
     if !state.launch_tooltip_set || state.launch_tooltip_can_manage != state.can_manage_launch_at_login {
         AppKitRaw.item_set_tooltip(state.launch_item, nsstring_or_empty(launch_tip))
@@ -341,7 +494,21 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
         state.updates_tooltip_available = state.updates_available
     }
 
-    set_item_enabled(state.uninstall_item, actionable)
+    set_item_enabled(state.uninstall_item, actionable && state.installed)
+
+    let dormant_title = state.installed && state.loaded && !state.needs_upgrade && !state.magsafe_connected
+    if state.version_item.some() {
+        if !state.version_title_dormant_set || state.version_title_dormant != dormant_title {
+            let title = if dormant_title {
+                "MagSleep v${app_version()} — Dormant (MagSafe unplugged)"
+            } else {
+                "MagSleep v${app_version()}"
+            }
+            AppKitRaw.item_set_title(state.version_item, nsstring_or_empty(title))
+            state.version_title_dormant = dormant_title
+            state.version_title_dormant_set = true
+        }
+    }
 
     // Status item image + tooltip.
     if state.status_item.some() {
@@ -380,7 +547,14 @@ pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, 
 
 pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { magsleep.core.PosixSys, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw, std.mem.Arena } {
     let was_installed = state.installed
+    let fp = helper_fingerprint()
+    let fp_changed = fp != state.helper_fp
+    state.helper_fp = fp
     state.installed = helper_files_present()
+    match magsafe_connected_now() {
+        .Some(value) => state.magsafe_connected = value,
+        .None => {}
+    }
     if !state.installed {
         state.loaded = false
         state.mode = .Sleep
@@ -395,7 +569,7 @@ pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { 
             .None => {}
         }
         state.loaded = magsleep.core.probe_default()
-        if rehash || !state.upgrade_known || was_installed != state.installed {
+        if rehash || !state.upgrade_known || was_installed != state.installed || fp_changed {
             let current = evaluate_upgrade()
             match current {
                 .Some(is_current) => {
@@ -416,10 +590,17 @@ pub fn refresh_state(mut state: AppContext, rehash: bool) -> AppContext needs { 
 }
 
 pub fn refresh_state_quiet(mut state: AppContext) -> AppContext needs { magsleep.core.PosixSys, AppKitRaw, ButtonRaw, FoundationRaw, ServiceManagementRaw, std.mem.Arena } {
+    let fp = helper_fingerprint()
+    let helper_changed = fp != state.helper_fp
     let installed_now = helper_files_present()
     let loaded_now = if installed_now { magsleep.core.probe_default() } else { false }
     let config_now: Option<magsleep.core.DaemonConfig> = if installed_now { magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) } else { .None }
     let launches_now = launch_at_login_enabled()
+    let magsafe_probe = magsafe_connected_now()
+    let magsafe_changed = match magsafe_probe {
+        .Some(value) => value != state.magsafe_connected,
+        .None => false,
+    }
     let config_changed = false
     let new_mode = state.mode
     match config_now {
@@ -433,11 +614,23 @@ pub fn refresh_state_quiet(mut state: AppContext) -> AppContext needs { magsleep
         || loaded_now != state.loaded
         || config_changed
         || launches_now != state.launches_at_login
+        || magsafe_changed
+        || helper_changed
     if !changed {
         return state
     }
     state.installed = installed_now
     state.loaded = loaded_now
+    state.helper_fp = fp
+    if helper_changed {
+        state.upgrade_known = false
+        state.needs_upgrade = false
+        state.helper_is_current = false
+    }
+    match magsafe_probe {
+        .Some(value) => state.magsafe_connected = value,
+        .None => {}
+    }
     if !installed_now {
         state.mode = .Sleep
         state.needs_upgrade = false

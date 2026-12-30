@@ -1,0 +1,39 @@
+namespace magsleep.core
+
+// MagSafe 3 cable presence. The port lives under the AppleHPM interface
+// class and stays registered while unplugged, with ConnectionActive=false.
+// Returns None when the port/class/property is unavailable so callers keep
+// their existing non-dormant behavior on unknown hardware.
+pub fn magsafe_cable_connected() -> Option<bool> needs { PosixSys } {
+    let class_name = PathC.from_str("AppleHPMInterfaceType11") ?? return .None
+    let matching = PosixSys.IOServiceMatching(class_name)
+    if matching == 0 {
+        return .None
+    }
+    let service = PosixSys.IOServiceGetMatchingService(0, matching)
+    if service == 0 {
+        return .None
+    }
+    let key_name = PathC.from_str("ConnectionActive") ?? {
+        let _ = PosixSys.IOObjectRelease(service)
+        return .None
+    }
+    let key = PosixSys.CFStringCreateWithCString(0, key_name, 0x08000100)
+    if key == 0 {
+        let _ = PosixSys.IOObjectRelease(service)
+        return .None
+    }
+    let value = PosixSys.IORegistryEntryCreateCFProperty(service, key, 0, 0)
+    PosixSys.CFRelease(key)
+    let _ = PosixSys.IOObjectRelease(service)
+    if value == 0 {
+        return .None
+    }
+    let result: Option<bool> = if PosixSys.CFGetTypeID(value) == PosixSys.CFBooleanGetTypeID() {
+        .Some(PosixSys.CFBooleanGetValue(value) != 0)
+    } else {
+        .None
+    }
+    PosixSys.CFRelease(value)
+    result
+}

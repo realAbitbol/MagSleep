@@ -193,13 +193,13 @@ restore_previous() {
     fi
 }
 
-ROLLBACK_NEEDED=1
 /bin/launchctl bootout "system/$LABEL" 2>/dev/null || true
 /bin/launchctl enable "system/$LABEL" 2>/dev/null || true
 if ! wait_for_job_gone; then
     echo "could not unload the existing MagSleep helper; refusing to overwrite it" >&2
     exit 1
 fi
+ROLLBACK_NEEDED=1
 
 /usr/bin/install -m 755 -o root -g wheel "$STAGE_DIR/magsleep-helper" "$BIN_NEW"
 /usr/bin/install -m 644 -o root -g wheel "$STAGE_DIR/$LABEL.plist" "$PLIST_NEW"

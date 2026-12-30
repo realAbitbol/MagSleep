@@ -109,6 +109,8 @@ pub struct Daemon {
     pub malformed_log: LogLimiter
     pub sun_refresh_requested: bool
     pub suspended: bool
+    pub sleep_pending_until_sec: i64 = 0
+    pub magsafe_unknown_since_ms: u64 = 0
 }
 
 priv fn is_night_now(schedule: Option<magsleep.core.SunSchedule>) -> bool needs { magsleep.core.PosixSys } {
@@ -139,6 +141,9 @@ priv fn set_led(mut d: Daemon, color: magsleep.core.MagSafeColor) needs {
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
 } {
+    if !d.led_state.magsafe_connected {
+        return
+    }
     if d.smc.is_none() {
         let opened = try { magsleep.core.SMCConnection.open()? } catch { e => {
             let msg = "SMC connection failed: ${magsleep.core.SMCError.description(e)}"
@@ -201,15 +206,23 @@ priv fn set_display_asleep(mut d: Daemon, asleep: bool) needs {
     apply_mode(mut d)
 }
 
+priv fn sample_display_asleep(use_framebuffer: bool) -> Option<bool> needs { HelperSys } {
+    if use_framebuffer {
+        let framebuffers = read_mobile_framebuffers()
+        let clamshell = current_clamshell_state()
+        magsleep.core.is_display_asleep(framebuffers.view_of(), clamshell)
+    } else {
+        current_main_display_asleep()
+    }
+}
+
 priv fn poll_display_power(mut d: Daemon) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
     magsleep.core.SmcSys,
     HelperSys,
 } {
-    let framebuffers = read_mobile_framebuffers()
-    let clamshell = current_clamshell_state()
-    match magsleep.core.is_display_asleep(framebuffers.view_of(), clamshell) {
+    match sample_display_asleep(d.display_polling) {
         .Some(asleep) => set_display_asleep(mut d, asleep)
         .None => {}
     }
@@ -222,6 +235,9 @@ priv fn reassert_active_mode(mut d: Daemon) needs {
     HelperSys,
 } {
     if d.suspended {
+        if !d.led_state.magsafe_connected {
+            return
+        }
         let already_system = match d.led_state.last_written_color {
             .Some(.System) => true,
             _ => false,
@@ -229,6 +245,9 @@ priv fn reassert_active_mode(mut d: Daemon) needs {
         if !already_system {
             set_led(mut d, .System)
         }
+        return
+    }
+    if magsleep.core.now_epoch_seconds() < d.sleep_pending_until_sec {
         return
     }
     let live: Option<bool> = if d.led_state.is_sleeping {
@@ -247,6 +266,73 @@ priv fn reassert_active_mode(mut d: Daemon) needs {
     }
 }
 
+priv fn poll_magsafe_cable(mut d: Daemon) needs {
+    std.sys.Stdio,
+    magsleep.core.PosixSys,
+    magsleep.core.SmcSys,
+    HelperSys,
+} {
+    let now_ms = magsleep.core.now_monotonic_ms()
+    let connected = match magsleep.core.magsafe_cable_connected() {
+        .Some(value) => value
+        .None => {
+            if d.magsafe_unknown_since_ms == 0 {
+                d.magsafe_unknown_since_ms = now_ms
+                return
+            }
+            if now_ms < d.magsafe_unknown_since_ms {
+                d.magsafe_unknown_since_ms = now_ms
+                return
+            }
+            if now_ms - d.magsafe_unknown_since_ms < 30_000 || d.led_state.magsafe_connected {
+                return
+            }
+            log_error("MagSafe cable state unavailable; leaving dormant state")
+            d.magsafe_unknown_since_ms = 0
+            if d.led_state.set_magsafe_connected(true) {
+                reassert_active_mode(mut d)
+            }
+            return
+        }
+    }
+    d.magsafe_unknown_since_ms = 0
+    if !d.led_state.set_magsafe_connected(connected) {
+        return
+    }
+    if connected {
+        log_info("MagSafe cable connected; resuming LED control")
+        poll_display_power(mut d)
+        reassert_active_mode(mut d)
+    } else {
+        log_info("MagSafe cable disconnected; dormant until reconnected")
+    }
+}
+
+priv fn teardown_power_notifications(
+    root_port: u32,
+    notification_port: u64,
+    notifier: u32,
+    display_port: u64,
+    display_notifier: u32,
+) needs { HelperSys } {
+    if display_notifier != 0 {
+        let _ = HelperSys.IOObjectRelease(display_notifier)
+    }
+    if display_port != 0 {
+        HelperSys.IONotificationPortDestroy(display_port)
+    }
+    if notifier != 0 {
+        let box = magsleep.core.U32Box { value: notifier }
+        let _ = HelperSys.IODeregisterForSystemPower(mut box)
+    }
+    if notification_port != 0 {
+        HelperSys.IONotificationPortDestroy(notification_port)
+    }
+    if root_port != 0 {
+        let _ = HelperSys.IOServiceClose(root_port)
+    }
+}
+
 priv fn handle_power_message(mut d: Daemon, msg_type: u32, arg: u64) needs {
     std.sys.Stdio,
     magsleep.core.PosixSys,
@@ -259,14 +345,27 @@ priv fn handle_power_message(mut d: Daemon, msg_type: u32, arg: u64) needs {
         log_info("system will sleep; turning MagSafe LED off")
         d.led_state.set_sleeping(true)
         d.led_state.set_display_asleep(true)
+        d.sleep_pending_until_sec = magsleep.core.now_epoch_seconds() + 15
         apply_mode(mut d)
         allow_power_change(d.root_port, arg)
+    } else if msg_type == POWER_SYSTEM_WILL_NOT_SLEEP {
+        d.sleep_pending_until_sec = 0
     } else if msg_type == POWER_SYSTEM_HAS_POWERED_ON {
         log_info("system woke; handing MagSafe LED back to macOS")
+        d.sleep_pending_until_sec = 0
         d.led_state.set_sleeping(false)
         d.led_state.set_display_asleep(false)
-        d.sun_schedule = .None
         d.sun_refresh_requested = true
+        match magsleep.core.magsafe_cable_connected() {
+            .Some(connected) => {
+                let _ = d.led_state.set_magsafe_connected(connected)
+            }
+            .None => {}
+        }
+        match sample_display_asleep(d.display_polling) {
+            .Some(asleep) => d.led_state.set_display_asleep(asleep)
+            .None => {}
+        }
         apply_mode(mut d)
     }
 }
@@ -328,12 +427,13 @@ pub fn config_persist_failure_response(id: str) -> magsleep.core.SocketResponse 
     }
 }
 
-priv fn shutdown_daemon_state(mut d: Daemon) needs { magsleep.core.PosixSys, magsleep.core.SmcSys } {
+priv fn shutdown_daemon_state(mut d: Daemon) needs { magsleep.core.PosixSys, magsleep.core.SmcSys, HelperSys } {
     d.server.stop()
     match std.mem.take(mut d.smc) {
         .Some(conn) => conn.close()
         .None => {}
     }
+    teardown_power_notifications(d.root_port, d.notification_port, d.notifier, d.display_port, d.display_notifier)
 }
 
 priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingRequest) needs {
@@ -398,7 +498,7 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
         d.server.respond_and_close(fd, response)
         return
     }
-    log_info("processing request: ${request.cmd}")
+    log_info("processing request")
     let outcome = magsleep.core.handle_command(request, true, d.config)
     let response = outcome.response
     if request.cmd == magsleep.core.CMD_SUSPEND {
@@ -408,13 +508,15 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
     } else {
         match outcome.new_config {
             .Some(new_config) => {
-                if !save_config(new_config) {
-                    log_error("failed to persist config")
-                    let failed = config_persist_failure_response(response.id).encode_line()
-                    d.server.respond_and_close(fd, failed)
-                    return
+                if new_config.mode != d.config.mode {
+                    if !save_config(new_config) {
+                        log_error("failed to persist config")
+                        let failed = config_persist_failure_response(response.id).encode_line()
+                        d.server.respond_and_close(fd, failed)
+                        return
+                    }
+                    d.config = new_config
                 }
-                d.config = new_config
                 d.suspended = false
                 apply_mode(mut d)
                 log_info("mode set: ${d.config.mode.raw_value()}")
@@ -450,7 +552,7 @@ priv fn fetch_sun_schedule_at(executable: str) -> Option<magsleep.core.SunSchedu
     }
     let args = Vec.new()
     args.push("sunschedule")
-    let result = magsleep.core.run_bounded_process(executable, args, 10.0)
+    let result = magsleep.core.run_bounded_process(executable, args, 4.0)
     sun_schedule_from_process(result)
 }
 
@@ -470,10 +572,13 @@ priv fn sun_worker(
         let requested = std.sync.Shared.with(request, |flag| flag.swap(false, std.sync.Ordering.Relaxed))
         if requested {
             let parsed = fetch_sun_schedule()
-            std.sync.Shared.with_mutex(slot, |mut state| {
-                state.schedule = parsed
-                state.generation += 1
-            })
+            match parsed {
+                .Some(schedule) => std.sync.Shared.with_mutex(slot, |mut state| {
+                    state.schedule = .Some(schedule)
+                    state.generation += 1
+                }),
+                .None => {}
+            }
         } else {
             std.time.sleep(std.time.millis(1000))
         }
@@ -527,6 +632,15 @@ pub fn run_daemon() -> u8 needs {
         sleepimage_recent(),
     )
     led_state.set_sleeping(initial_sleeping)
+    match magsleep.core.magsafe_cable_connected() {
+        .Some(connected) => {
+            let _ = led_state.set_magsafe_connected(connected)
+            if !connected {
+                log_info("MagSafe cable not connected; dormant until reconnected")
+            }
+        }
+        .None => {}
+    }
 
     let wake_pair = magsleep.core.create_pipe() ?? {
         log_error("failed to create wake pipe")
@@ -585,6 +699,8 @@ pub fn run_daemon() -> u8 needs {
         malformed_log: LogLimiter {},
         sun_refresh_requested: false,
         suspended: false,
+        sleep_pending_until_sec: 0,
+        magsafe_unknown_since_ms: 0,
     }
 
     let queue = create_dispatch_queue("com.magsleep.helper.power")
@@ -655,6 +771,7 @@ pub fn run_daemon() -> u8 needs {
             apply_mode(mut mut_d)
             let seen_generation: u64 = 0
             let next_display = magsleep.core.now_monotonic_ms() + 1000
+            let next_cable = magsleep.core.now_monotonic_ms() + 1000
             let next_reassert = magsleep.core.now_monotonic_ms() + 3000
             let next_sun = magsleep.core.now_monotonic_ms() + 30 * 60 * 1000
             let next_socket = magsleep.core.now_monotonic_ms() + 1000
@@ -691,8 +808,27 @@ pub fn run_daemon() -> u8 needs {
                     batch.items[signal_index.to_u64()] = magsleep.core.PollFd { fd: watcher_fd, events: magsleep.core.POLLIN, revents: 0 }
                 }
                 let total_fds = if watcher_fd >= 0 && signal_index < 64 { signal_index + 1 } else if wake_index < 64 { wake_index + 1 } else { count }
-                let rc = magsleep.core.poll_fds(mut batch, total_fds, 100)
-                mut_d.server.accept_pending_for(magsleep.core.now_monotonic_ms(), current_console_uid())
+                let poll_now = magsleep.core.now_monotonic_ms()
+                let timeout: u64 = 1000
+                let deadlines: [u64; 6] = [
+                    next_display,
+                    next_cable,
+                    next_reassert,
+                    next_sun,
+                    next_socket,
+                    next_log_check,
+                ]
+                for deadline in deadlines {
+                    if deadline <= poll_now {
+                        timeout = 0
+                    } else {
+                        let diff = deadline - poll_now
+                        if diff < timeout {
+                            timeout = diff
+                        }
+                    }
+                }
+                let rc = magsleep.core.poll_fds(mut batch, total_fds, timeout.to_i32())
                 if rc > 0 {
                     let ready_now = magsleep.core.now_monotonic_ms()
                     for i in 0..total_fds {
@@ -717,9 +853,15 @@ pub fn run_daemon() -> u8 needs {
                 }
 
                 let now2 = magsleep.core.now_monotonic_ms()
-                if mut_d.display_polling && now2 >= next_display {
-                    poll_display_power(mut mut_d)
+                if now2 >= next_display {
+                    if !mut_d.suspended && mut_d.led_state.magsafe_connected {
+                        poll_display_power(mut mut_d)
+                    }
                     next_display = now2 + 1000
+                }
+                if now2 >= next_cable {
+                    poll_magsafe_cable(mut mut_d)
+                    next_cable = now2 + 1000
                 }
                 if now2 >= next_reassert {
                     reassert_active_mode(mut mut_d)

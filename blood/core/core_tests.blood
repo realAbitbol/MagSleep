@@ -308,6 +308,7 @@ test "constants and LED status strings" {
     assert describe_led_status(true, true, .Sleep) == "sleep mode"
     assert describe_led_status(true, true, .NightSchedule) == "night schedule"
     assert describe_led_status(true, true, .AlwaysOff) == "always off"
+    assert describe_led_status_with_cable(true, true, .AlwaysOff, false) == "dormant (MagSafe unplugged)"
 }
 
 priv extern service SmcLayoutProbe {

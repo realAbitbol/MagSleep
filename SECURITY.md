@@ -55,7 +55,7 @@ Several properties are deliberate and worth understanding before reporting:
 - **Root is required for SMC writes**, which is why the helper exists.
 - **Ad-hoc signing, not notarized.** There is no Apple Developer ID; updates are
   trusted through Sparkle's EdDSA signature (public key embedded in the app)
-  rather than a code-signing identity. See the README's Gatekeeper guide.
+  rather than a code-signing identity. See the [Gatekeeper guide](Documentation/INSTALL.md#if-gatekeeper-blocks-the-app-or-the-dmg).
 - **Release secrets require protected refs.** Repository rulesets protect
   `master` and `v*` against deletion/force-push. The workflow gate verifies tag
   ancestry and sensitive-path equality with `master`; secret-bearing jobs
@@ -92,7 +92,7 @@ console/admin account.
 
 - An attacker who can already run code as your user (the IPC trust boundary) or
   who already has root.
-- Gatekeeper/quarantine friction on first install — documented in the README,
+- Gatekeeper/quarantine friction on first install — documented in [Documentation/INSTALL.md](Documentation/INSTALL.md),
   not a vulnerability.
 - The MagSafe LED itself: `ACLC` is an undocumented SMC key, so a firmware or
   macOS change that breaks it is a bug to report on GitHub, not a security issue.

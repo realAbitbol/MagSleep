@@ -4,8 +4,8 @@ contact_links:
     url: https://github.com/realAbitbol/MagSleep/security/advisories/new
     about: Please report vulnerabilities privately, never in a public issue.
   - name: Installation, usage, and troubleshooting
-    url: https://github.com/realAbitbol/MagSleep#readme
-    about: Check the README, Gatekeeper guide, build instructions, and diagnostics first.
+    url: https://github.com/realAbitbol/MagSleep/blob/master/Documentation/INSTALL.md
+    about: Check the README, install guide, usage, build instructions, and diagnostics first.
   - name: Accessibility support and reporting barriers
     url: https://github.com/realAbitbol/MagSleep/blob/master/ACCESSIBILITY.md
     about: Read the accessibility statement before filing an accessibility bug.

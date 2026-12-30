@@ -14,7 +14,7 @@ MagSleep/
 │   └── third_party/objc/      # vendored pkg/objc helpers (handles, ClassBuilder, dispatch)
 ├── packaging/                 # Info.plist template, LaunchDaemon plist, sdef, AppIcon.icns
 ├── scripts/                   # Build, Sparkle fetch, release, runtime helper, support scripts
-├── Documentation/adr/         # ADRs (ad-hoc signing, display detection)
+├── Documentation/             # user guides (INSTALL, USAGE, AUTOMATION, DEVELOPMENT, RELEASING), menu.png, adr/
 ├── appcast/                   # Sparkle appcast feed
 ├── .github/workflows/         # release.yml, codeql.yml
 ├── dist/                      # Build output (MagSleep.app, DMG, ZIP, SBOM) — gitignored
@@ -25,13 +25,13 @@ MagSleep/
 
 **`blood/core` (`magsleep.core`, no entry):**
 - Shared pure/FFI library used by app, helper and tests.
-- Files: `constants.blood`, `config.blood`, `led_mode.blood`, `socket_protocol.blood`, `socket_framing.blood` (including `is_peer_allowed`), `command_handler.blood`, `posix.blood`, `helper_connection.blood`, `socket_server.blood`, `smc.blood`, `macho_hash.blood`, `helper_lifecycle.blood`, `sun_schedule.blood`, `bounded_process.blood`, `daemon_led_state.blood`, `display_power_state.blood`, `time.blood`.
-- Tests: `core_tests.blood`, `framing_auth_tests.blood`, `state_tests.blood`, `sun_schedule_tests.blood`, `bounded_process_tests.blood`, `macho_content_hash_tests.blood`, `socket_server_tests.blood`, `helper_connection_tests.blood` (55 tests).
+- Files: `constants.blood`, `config.blood`, `led_mode.blood`, `socket_protocol.blood`, `socket_framing.blood` (including `is_peer_allowed`), `command_handler.blood`, `posix.blood`, `helper_connection.blood`, `socket_server.blood`, `magsafe.blood`, `smc.blood`, `macho_hash.blood`, `helper_lifecycle.blood`, `sun_schedule.blood`, `bounded_process.blood`, `daemon_led_state.blood`, `display_power_state.blood`, `time.blood`.
+- Tests: `core_tests.blood`, `framing_auth_tests.blood`, `state_tests.blood`, `sun_schedule_tests.blood`, `bounded_process_tests.blood`, `macho_content_hash_tests.blood`, `socket_server_tests.blood`, `helper_connection_tests.blood` (56 tests).
 
 **`blood/helper` (`magsleep.helper`, entry `magsleep.helper.main`):**
 - `main.blood` — entry, `--reset`, `--status`, daemon startup.
 - `io.blood` — IOKit/CoreFoundation/CoreGraphics/SystemConfiguration/libdispatch FFI, framebuffer/registry parsing, power registration, console uid, fallback display state.
-- `power.blood` — event loop, socket handlers, config-persist transaction, SMC/display/night schedule logic, sun worker, wake buffer, shutdown.
+- `power.blood` — event loop, socket handlers, config-persist transaction, SMC/display/night schedule logic, MagSafe cable poll and dormant state, sun worker, wake buffer, shutdown.
 - `status.blood` — read-only status JSON.
 - `config_io.blood`, `log.blood`.
 - Tests: `helper_tests.blood` (7 tests: status JSON, log limiting, log rotation, wake buffer, persist-failure response, sun-fetch status, CoreGraphics display state).
@@ -45,7 +45,7 @@ MagSleep/
 - `helper_manager.blood` — socket command wrappers (with daemon config ack), privileged scripts, connection confirmation, status details, retained app log.
 - `applescript.blood` — status/details payload model and safe AppleScript command logic.
 - `ui_copy.blood` — exact titles, tooltips and dialog copy.
-- Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood`, `state_tests.blood` (11 tests: state/status precedence, cancellation, AppleScript status record, menu image visibility, menu ordering, removed items, helper install args, error detail).
+- Tests: `ui_tests.blood`, `helper_manager_tests.blood`, `actions_tests.blood`, `state_tests.blood` (12 tests: state/status precedence including dormant, cancellation, AppleScript status record, async command job, menu image visibility, menu ordering, removed items, dormant menu tooltip/header, helper install args, error detail, concurrent state merge).
 
 **`blood/tools/verify-key` (`magsleep.verify_key`, entry `magsleep.verify_key.main`):**
 - Verifies `SPARKLE_EDDSA_KEY` derives `SUPublicEDKey` from `packaging/Info.plist`; exit 1 with guidance on errors.
@@ -79,7 +79,7 @@ MagSleep/
 - FFI declarations live in `extern service` blocks; callbacks are `@c_fn` with no `needs` and open required services via nested `provide`.
 - AppKit/ObjC selectors use custom `ObjH` handles; nullable ObjC returns use `Option<ObjH>`; custom classes register through vendored `objc.ClassBuilder` with `_ctx` u64 ivar pointing to malloc'd `AppContext`.
 - Sparkle is runtime-loaded; no `-framework Sparkle`.
-- Tests are sibling `*_tests.blood` files using `blood test`; current total is 74 (55 core, 11 app, 7 helper, 1 verify-key).
+- Tests are sibling `*_tests.blood` files using `blood test`; current total is 76 (56 core, 12 app, 7 helper, 1 verify-key).
 - `blood-lint.json` intentionally allows `empty_catch_swallow`, `silent_catch`, and `unsafe_text_push_byte` because privilege-boundary best-effort cleanup and byte-oriented protocol builders are pervasive; intentional swallows should be reviewed explicitly in code review.
 - Root `install-helper.sh` uses `/var/run/magsleep-install.lock` as its only pre-verification write; all other privileged writes happen after bundle/pin validation.
 - The release workflow requires protected `v*` tags and protected `master` branch rules (required review for workflows/scripts); these are repository settings, not YAML-enforceable.

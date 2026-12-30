@@ -38,14 +38,14 @@ Developer ID or notarization is available:
   malformed pin refuses the build/install instead of silently skipping verification. The installer
   runs with a sanitized environment, copies verified files to a root-owned staging directory,
   re-signs at the final path, and rolls back on bootstrap failure.
-- README documents the Gatekeeper/quarantine workarounds (right-click Open, Open Anyway, or
+- `Documentation/INSTALL.md` documents the Gatekeeper/quarantine workarounds (right-click Open, Open Anyway, or
   `xattr -d com.apple.quarantine`), and `make doctor` reports quarantine/provenance xattrs and
   codesign verification so support can diagnose a blocked or rejected build without guesswork.
 
 ## Costs and consequences
 
 - **Gatekeeper friction:** downloaded DMGs/apps are not notarized and can be blocked on first launch;
-  users must use the README's unblock steps (or build from source). Removing quarantine is required
+  users must use the install guide's unblock steps (or build from source). Removing quarantine is required
   for the app to launch normally on first run.
 - **No stable code-signing identity:** macOS TCC and Keychain ACLs record ad-hoc identities by
   cdhash, which changes on every build. Accessibility-based features (e.g. the removed Notification
@@ -77,7 +77,7 @@ Developer ID or notarization is available:
 
 A paid Apple Developer Program membership (Developer ID Application certificate, \$99/yr) would allow:
 
-- Developer ID signing + notarization + stapling, removing Gatekeeper friction and the README
+- Developer ID signing + notarization + stapling, removing Gatekeeper friction and the install
   unblock steps.
 - Stable designated requirements / team identifier for TCC, Keychain, and LaunchServices trust, so
   permissions and login items survive updates and can be pinned.
@@ -87,7 +87,7 @@ A paid Apple Developer Program membership (Developer ID Application certificate,
 
 ## References
 
-- `README.md` (Gatekeeper guide, build/release process)
+- `Documentation/INSTALL.md` (Gatekeeper guide), `Documentation/DEVELOPMENT.md` and `Documentation/RELEASING.md` (build/release process)
 - `SECURITY.md` (security model and install-time integrity limits)
 - `scripts/build-app.sh`, `scripts/install-helper.sh`, `scripts/notarize.sh`, `scripts/sign-appcast.sh`
 - `packaging/Info.plist` (`SUPublicEDKey`)

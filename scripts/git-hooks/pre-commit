@@ -25,6 +25,10 @@ blood lint
 echo "==> blood test"
 blood test
 
+echo "==> shell and plist syntax"
+bash -n scripts/*.sh scripts/git-hooks/pre-commit
+plutil -lint packaging/Info.plist packaging/com.magsleep.helper.plist
+
 echo "==> build app and helper"
 mkdir -p .build/pre-commit
 blood build magsleep.app.main --target macos-arm64 -o .build/pre-commit/MagSleep

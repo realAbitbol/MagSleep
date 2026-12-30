@@ -48,6 +48,14 @@ test "status title and symbol precedence" {
     always.mode = .AlwaysOff
     assert status_title(always) == "Always Off Active"
     assert status_symbol(always) == "bolt.slash"
+
+    let dormant = AppContext {}
+    dormant.installed = true
+    dormant.loaded = true
+    dormant.mode = .Sleep
+    dormant.magsafe_connected = false
+    assert status_title(dormant) == "Dormant — MagSafe unplugged"
+    assert status_symbol(dormant) == "cable.connector.slash"
 }
 
 test "fixed text cache, error buffer and config acknowledgement" {
@@ -103,6 +111,27 @@ test "empty NSString fallback is a real string object" {
     }
 }
 
+test "merge context preserves concurrent heap updates" {
+    let original = AppContext {}
+    let updated = AppContext {}
+    updated.installed = true
+    updated.mode = .AlwaysOff
+    set_error_text(mut updated, "failed")
+    let current = AppContext {}
+    current.is_refreshing = true
+    current.needs_upgrade = true
+    current.helper_fp = HelperFingerprint { known: true, ino: 7, size: 9, mtime_sec: 11, mtime_nsec: 13 }
+
+    let merged = merge_context(original, updated, mut current)
+    assert merged.installed
+    assert merged.mode == .AlwaysOff
+    assert error_text_str(merged) == "failed"
+    assert merged.is_refreshing
+    assert merged.needs_upgrade
+    assert merged.helper_fp.known
+    assert merged.helper_fp.ino == 7
+}
+
 test "background result buffers round trip command and status job" {
     let result = BackgroundResult { op: 4, flags: 2 }
     result.set_command("mode:nightSchedule")
@@ -121,4 +150,10 @@ test "background result buffers round trip command and status job" {
     let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
     let record = status_details_record(job.installed, job.running, job.mode, current)
     assert record.helper_up_to_date == .Some(false)
+
+    let cmd_job = StatusJob { kind: 3 }
+    cmd_job.set_command("mode:alwaysOff")
+    assert cmd_job.command_text() == "mode:alwaysOff"
+    cmd_job.ok = true
+    assert cmd_job.ok
 }

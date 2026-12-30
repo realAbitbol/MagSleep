@@ -30,15 +30,17 @@ priv fn bp_result(status: i32, timed_out: bool, stdout_text: str) -> magsleep.co
 
 test "status json encodes nullable fields and escapes revision" {
     let config = magsleep.core.DaemonConfig.new(.AlwaysOff)
-    let with_values = status_json(.Some("abc123"), config, .Some("r\"1"))
+    let with_values = status_json(.Some("abc123"), config, .Some("r\"1"), .Some(false))
     assert with_values.contains("\"contentHash\":\"abc123\"")
     assert !with_values.contains("\"enabled\"")
     assert !with_values.contains("nightScheduleEnabled")
     assert with_values.contains("\"mode\":\"alwaysOff\"")
     assert with_values.contains("\"revision\":\"r\\\"1\"")
-    let with_nulls = status_json(.None, config, .None)
+    assert with_values.contains("\"magsafeConnected\":false")
+    let with_nulls = status_json(.None, config, .None, .None)
     assert with_nulls.contains("\"contentHash\":null")
     assert with_nulls.contains("\"revision\":null")
+    assert with_nulls.contains("\"magsafeConnected\":null")
 }
 
 test "log limiter emits first then at most once per interval" {
@@ -151,8 +153,11 @@ test "helper log rotation keeps one backup and recreates log" {
         let written = try { magsleep.core.PosixSys.write(fd, data)? } catch { std.os.Errno { .. } => -1 }
         assert written == 32
         magsleep.core.close_raw(fd)
-        assert !rotate_log_file(path, backup, 1024)
-        assert rotate_log_file(path, backup, 8)
+        assert rotate_log_file(path, backup, 1024).is_none()
+        match rotate_log_file(path, backup, 8) {
+            .Some(fd) => magsleep.core.close_raw(fd),
+            .None => assert false,
+        }
         match magsleep.core.stat_path(path) { .Some(s) => assert s.size == 0, .None => assert false }
         match magsleep.core.stat_path(backup) { .Some(s) => assert s.size == 32, .None => assert false }
         let _ = magsleep.core.unlink_raw(path)

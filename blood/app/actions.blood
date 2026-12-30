@@ -53,6 +53,9 @@ pub fn start_install_operation(
     ServiceManagementRaw,
     BackgroundOps,
 } {
+    if state.is_installing || state.is_refreshing || state.is_command_pending {
+        return state
+    }
     state.pending_op = 1
     state.pending_onboarding = onboarding
     state.pending_launch_choice = launch_choice
@@ -81,6 +84,9 @@ pub fn start_uninstall_operation(mut state: AppContext) -> AppContext needs {
     ServiceManagementRaw,
     BackgroundOps,
 } {
+    if state.is_installing || state.is_refreshing || state.is_command_pending {
+        return state
+    }
     state.pending_op = 2
     state.pending_onboarding = false
     state.is_installing = true
@@ -140,11 +146,17 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
     if result.op == 3 {
         let was_startup = state.pending_startup
         let was_recovery = state.pending_recovery
+        let helper_fp_changed = result.helper_fp != state.helper_fp
         state.pending_startup = false
         state.pending_recovery = false
         state.is_refreshing = false
+        state.helper_fp = result.helper_fp
         state.installed = result.installed
         state.loaded = result.loaded
+        match result.magsafe_connected {
+            .Some(value) => state.magsafe_connected = value,
+            .None => {}
+        }
         if !result.installed {
             state.mode = .Sleep
             state.needs_upgrade = false
@@ -165,11 +177,22 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
             }
         }
         state.launches_at_login = launch_at_login_enabled()
+        if helper_fp_changed && !result.upgrade_evaluated {
+            state.upgrade_known = false
+            state.helper_is_current = false
+            state.needs_upgrade = false
+            if !was_startup && !was_recovery && !state.is_installing && !state.is_command_pending {
+                return start_background_refresh(mut state, true, false)
+            }
+        }
         if was_recovery {
             if state.waiting_for_daemon {
                 if state.loaded {
                     state.waiting_for_daemon = false
                     state = apply_menu_state(mut state)
+                    if state.installed && !state.needs_upgrade && !state.is_installing && !state.is_command_pending {
+                        let _ = start_background_command(mut state, state.mode.socket_command())
+                    }
                     return state
                 }
                 let elapsed = magsleep.core.now_monotonic_ms() - state.recovery_started_ms
@@ -190,6 +213,68 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
         if was_startup {
             return finish_startup_after_refresh(mut state)
         }
+        state = apply_menu_state(mut state)
+        return state
+    }
+    if result.op == 5 {
+        state.pending_op = 0
+        state.is_installing = false
+        state.is_command_pending = false
+        state.is_refreshing = false
+        state.helper_fp = result.helper_fp
+        state.installed = result.installed
+        state.loaded = result.loaded
+        match result.magsafe_connected {
+            .Some(value) => state.magsafe_connected = value,
+            .None => {}
+        }
+        if !result.installed {
+            state.mode = .Sleep
+            state.needs_upgrade = false
+            state.upgrade_known = false
+            state.helper_is_current = false
+        } else if result.has_config {
+            state.mode = result.mode
+        }
+        if result.upgrade_evaluated {
+            if result.upgrade_known {
+                state.upgrade_known = true
+                state.helper_is_current = result.helper_is_current
+                state.needs_upgrade = result.needs_upgrade
+            } else {
+                state.upgrade_known = false
+                state.helper_is_current = false
+                state.needs_upgrade = false
+            }
+        }
+        state.launches_at_login = launch_at_login_enabled()
+        if result.command_ok {
+            if result.has_ack {
+                let ack = magsleep.core.DaemonConfig { mode: result.ack_mode }
+                state = apply_config_ack(mut state, .Some(ack))
+            }
+            state.pending_mode = .Sleep
+            state.onboarding_active = false
+            state.onboarding_allows_close = true
+            if state.onboarding_window.some() {
+                WindowRaw.window_close(state.onboarding_window)
+                FoundationRaw.release_obj(state.onboarding_window)
+            }
+            state.onboarding_window = ObjH.zero()
+            state.onboarding_sleep_button = ObjH.zero()
+            state.onboarding_always_button = ObjH.zero()
+            state.onboarding_launch_switch = ObjH.zero()
+            state.onboarding_install_button = ObjH.zero()
+            state.onboarding_cancel_button = ObjH.zero()
+            state.onboarding_status_label = ObjH.zero()
+            state = apply_menu_state(mut state)
+            return state
+        }
+        let raw_detail = result.error_text()
+        let detail = if raw_detail.len() > 0 { raw_detail } else { "the helper rejected the request" }
+        let message = "Could not apply the LED mode: $detail"
+        set_error_text(mut state, message)
+        onboarding_finish_failure(mut state, message)
         state = apply_menu_state(mut state)
         return state
     }
@@ -262,7 +347,6 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
             state = apply_menu_state(mut state)
             return state
         }
-        state = refresh_state(mut state, true)
         if onboarding {
             if launch_choice && state.can_manage_launch_at_login {
                 match set_launch_at_login(true) {
@@ -272,31 +356,19 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
                     .Err(_) => {}
                 }
             }
-            let cmd = chosen.socket_command()
-            let (sent, err, ack) = send_command_with_config(cmd)
-            if sent {
-                state = refresh_state(mut state, false)
-                state = apply_config_ack(mut state, ack)
-                state.onboarding_active = false
-                state.onboarding_allows_close = true
-                if state.onboarding_window.some() {
-                    WindowRaw.window_close(state.onboarding_window)
-                    FoundationRaw.release_obj(state.onboarding_window)
-                }
-                state.onboarding_window = ObjH.zero()
+            state.pending_op = 5
+            state.is_installing = true
+            if BackgroundOps.start(state.state_addr, 5, chosen.socket_command(), 0) {
                 return state
             }
-            let message = if err.len() > 0 {
-                "Could not apply the LED mode: $err"
-            } else {
-                "Could not apply the LED mode: the helper rejected the request"
-            }
+            state.pending_op = 0
+            state.is_installing = false
+            let message = "Could not apply the LED mode: the helper request could not start"
             set_error_text(mut state, message)
             onboarding_finish_failure(mut state, message)
             return state
         }
-        state = apply_menu_state(mut state)
-        return state
+        return start_background_refresh(mut state, true, false)
     }
     if result.op == 2 {
         if result.cancelled {
@@ -567,7 +639,7 @@ pub fn onboarding_install_action(mut state: AppContext) -> AppContext needs {
     std.mem.Arena,
     BackgroundOps,
 } {
-    if state.is_installing {
+    if state.is_installing || state.is_refreshing || state.is_command_pending {
         return state
     }
     if state.onboarding_install_button.some() {
@@ -653,6 +725,9 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
             show_error("Move MagSleep.app to /Applications to use Launch at Login.")
             return state
         }
+        if state.is_installing || state.is_refreshing || state.is_command_pending || state.waiting_for_daemon {
+            return state
+        }
         let target = !state.launches_at_login
         match set_launch_at_login(target) {
             .Ok(_) => {
@@ -677,7 +752,7 @@ pub fn handle_menu_action(mut state: AppContext, tag: i64) -> AppContext needs {
         return start_install_operation(mut state, false, false, .Sleep)
     }
     if tag == MENU_TAG_UNINSTALL {
-        if state.is_installing || state.waiting_for_daemon {
+        if state.is_installing || state.waiting_for_daemon || state.is_refreshing || state.is_command_pending || !state.installed {
             return state
         }
         if !confirm_uninstall() {
@@ -829,6 +904,10 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
         return state
     }
     state.installed = helper_files_present()
+    match magsafe_connected_now() {
+        .Some(value) => state.magsafe_connected = value,
+        .None => {}
+    }
     state.launches_at_login = launch_at_login_enabled()
     if state.installed {
         match magsleep.core.ConfigStore.read(magsleep.core.CONFIG_FILE_PATH) {
@@ -841,6 +920,7 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
     if !state.installed {
         state.mode = .Sleep
         state = show_onboarding(mut state)
+        state = apply_menu_state(mut state)
         return state
     }
     state.pending_startup = true
@@ -869,6 +949,17 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
     std.mem.Arena,
     BackgroundOps,
 } {
+    if state.installed && state.loaded && !state.needs_upgrade {
+        match magsafe_connected_now() {
+            .Some(cable_now) => {
+                if cable_now != state.magsafe_connected {
+                    state.magsafe_connected = cable_now
+                    state = apply_menu_state(mut state)
+                }
+            }
+            .None => {}
+        }
+    }
     if state.waiting_for_daemon {
         if state.is_refreshing {
             return state
@@ -880,6 +971,9 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
         if magsleep.core.probe_default() {
             state.waiting_for_daemon = false
             state = refresh_state(mut state, true)
+            if state.installed && state.loaded && !state.needs_upgrade && !state.is_installing && !state.is_command_pending {
+                let _ = start_background_command(mut state, state.mode.socket_command())
+            }
         }
         return state
     }
@@ -892,11 +986,12 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
     let config_mtime_nsec = config_stat.map { move st => st.mtime.nsec } ?? 0
     let probe_due = state.last_probe_ms == 0 || now - state.last_probe_ms >= 15_000
     let config_changed = config_mtime != state.last_config_mtime || config_mtime_nsec != state.last_config_mtime_nsec
-    if probe_due || config_changed {
+    let helper_changed = helper_fingerprint() != state.helper_fp
+    if probe_due || config_changed || helper_changed {
         state.last_probe_ms = now
         state.last_config_mtime = config_mtime
         state.last_config_mtime_nsec = config_mtime_nsec
-        state = start_background_refresh(mut state, !state.upgrade_known, false)
+        state = start_background_refresh(mut state, !state.upgrade_known || helper_changed, false)
         if !state.is_refreshing {
             state = refresh_state_quiet(mut state)
         }

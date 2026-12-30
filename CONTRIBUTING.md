@@ -53,7 +53,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 make install-hooks   # optional: run the same checks as the pre-commit hook
 make test            # blood test
 make lint            # blood check + blood lint
-make app VERSION=1.4.9
+make app VERSION=1.4.10
 codesign --verify --deep --strict dist/MagSleep.app
 make doctor          # read-only local diagnostics; no sudo/admin prompt
 ```
@@ -77,7 +77,8 @@ arm64 app and helper.
   describe the failure/rollback behavior in your PR.
 - Helper revisions are derived from commits touching helper-affecting paths;
   do not edit `helper-revision.txt` manually.
-- Changes in user-visible behavior should update `README.md` and add a
+- Changes in user-visible behavior should update `README.md` and the relevant
+  `Documentation/*.md` guide, and add a
   `CHANGELOG.md` entry under `Unreleased` if that section is present. Maintainers
   finalize release sections.
 
@@ -101,7 +102,7 @@ shellcheck -S warning scripts/*.sh scripts/git-hooks/pre-commit   # if installed
 If you changed app/helper code or packaging, also build and verify the bundle:
 
 ```bash
-scripts/build-app.sh 1.4.9
+scripts/build-app.sh 1.4.10
 codesign --verify --deep --strict dist/MagSleep.app
 ```
 

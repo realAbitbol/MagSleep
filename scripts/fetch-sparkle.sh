@@ -10,8 +10,10 @@ SPARKLE_URL="https://github.com/sparkle-project/Sparkle/releases/download/${SPAR
 cd "$(dirname "$0")/.."
 CACHE=".build/sparkle"
 STAMP="$CACHE/.version"
-if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$SPARKLE_VERSION" ] \
-    && [ -d "$CACHE/Sparkle.framework" ] && [ -x "$CACHE/bin/generate_appcast" ]; then
+STAMP_VALUE="$SPARKLE_VERSION $SPARKLE_SHA256"
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$STAMP_VALUE" ] \
+    && [ -d "$CACHE/Sparkle.framework" ] && [ -x "$CACHE/bin/generate_appcast" ] \
+    && /usr/bin/codesign --verify --deep --strict "$CACHE/Sparkle.framework" >/dev/null 2>&1; then
     echo "sparkle $SPARKLE_VERSION cached in $CACHE"
     exit 0
 fi
@@ -39,5 +41,5 @@ mkdir -p "$CACHE/bin"
 cp -R "$tmp/extract/Sparkle.framework" "$CACHE/Sparkle.framework"
 cp "$tmp/extract/bin/generate_appcast" "$CACHE/bin/generate_appcast"
 chmod +x "$CACHE/bin/generate_appcast"
-printf '%s' "$SPARKLE_VERSION" > "$STAMP"
+printf '%s' "$STAMP_VALUE" > "$STAMP"
 echo "sparkle $SPARKLE_VERSION installed in $CACHE"

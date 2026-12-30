@@ -78,6 +78,15 @@ test "daemon LED write dedup and reassert" {
     assert return_state.write_decision(sleep_mode, false) == .Some(.System)
     return_state.mark_written(.System)
     assert return_state.write_decision(sleep_mode, false).is_none()
+
+    let dormant = DaemonLEDState.new(false, false, .Some(.Off))
+    assert dormant.write_decision(always_off, false) == .Some(.Off)
+    assert dormant.set_magsafe_connected(false)
+    assert !dormant.set_magsafe_connected(false)
+    assert dormant.write_decision(always_off, false).is_none()
+    assert dormant.last_written_color.is_none()
+    assert dormant.set_magsafe_connected(true)
+    assert dormant.write_decision(always_off, false) == .Some(.Off)
 }
 
 test "daemon watchdog heals stale sleep only on authoritative awake" {

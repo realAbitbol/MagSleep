@@ -18,6 +18,7 @@ pub struct DaemonLEDState {
     pub is_sleeping: bool = false
     pub is_display_asleep: bool = false
     pub last_written_color: Option<MagSafeColor> = .None
+    pub magsafe_connected: bool = true
 }
 
 pub fn DaemonLEDState.new(
@@ -29,6 +30,7 @@ pub fn DaemonLEDState.new(
         is_sleeping: is_sleeping,
         is_display_asleep: is_display_asleep,
         last_written_color: last_written_color,
+        magsafe_connected: true,
     }
 }
 
@@ -48,11 +50,25 @@ pub fn DaemonLEDState.mark_written(mut state: DaemonLEDState, color: MagSafeColo
     state.last_written_color = .Some(color)
 }
 
+// Returns true when the cable presence changed. Any transition invalidates
+// the write-dedup cache so the first write after reconnect cannot be skipped.
+pub fn DaemonLEDState.set_magsafe_connected(mut state: DaemonLEDState, connected: bool) -> bool {
+    if state.magsafe_connected == connected {
+        return false
+    }
+    state.magsafe_connected = connected
+    state.last_written_color = .None
+    true
+}
+
 pub fn DaemonLEDState.target(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> MagSafeColor {
     led_target_color(config, state.is_sleeping, state.is_display_asleep, is_night)
 }
 
 pub fn DaemonLEDState.write_decision(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> Option<MagSafeColor> {
+    if !state.magsafe_connected {
+        return .None
+    }
     let target = state.target(config, is_night)
     let dedup = match (target, state.last_written_color) {
         (.System, .Some(.System)) => true

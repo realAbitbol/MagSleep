@@ -50,7 +50,17 @@ if ! wait_for_job_gone; then
 fi
 
 if [ -x "$BIN" ]; then
-    "$BIN" --reset || true
+    if "$BIN" --reset; then
+        :
+    else
+        /bin/sleep 0.2
+        if "$BIN" --reset; then
+            :
+        else
+            echo "refusing to uninstall: failed to restore the MagSafe LED to macOS control" >&2
+            exit 1
+        fi
+    fi
 fi
 
 /bin/rm -f "$BIN" "$PLIST"

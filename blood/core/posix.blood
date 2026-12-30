@@ -1,8 +1,8 @@
 namespace magsleep.core
 
-// Low-level Darwin/POSIX bindings for the app and helper. Everything crossing
-// the C ABI lives here so core/app/helper logic can stay testable and free of
-// std.sys.Host.
+// Low-level Darwin/POSIX/IOKit bindings for the app and helper. Everything
+// crossing the C ABI lives here so core/app/helper logic can stay testable and
+// free of std.sys.Host.
 
 pub const AF_UNIX: i32 = 1
 pub const SOCK_STREAM: i32 = 1
@@ -197,7 +197,17 @@ pub fn PathC.from_str(path: str) -> Option<PathC> {
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(ptr: std.ffi.MutPtr<u8>) = "free";
     fn getuid() -> u32 = "getuid";
+    fn kill(pid: i32, sig: i32) -> i32 = "kill";
     fn pipe(mut fds: I32Pair) -> i32 fails { std.os.Errno } = "pipe";
+    fn IOServiceMatching(name: PathC) -> u64 = "IOServiceMatching";
+    fn IOServiceGetMatchingService(main_port: u32, matching: u64) -> u32 = "IOServiceGetMatchingService";
+    fn IOObjectRelease(object: u32) -> i32 = "IOObjectRelease";
+    fn IORegistryEntryCreateCFProperty(service: u32, key: u64, allocator: u64, options: u32) -> u64 = "IORegistryEntryCreateCFProperty";
+    fn CFStringCreateWithCString(allocator: u64, cstr: PathC, encoding: u32) -> u64 = "CFStringCreateWithCString";
+    fn CFGetTypeID(value: u64) -> u64 = "CFGetTypeID";
+    fn CFBooleanGetTypeID() -> u64 = "CFBooleanGetTypeID";
+    fn CFBooleanGetValue(value: u64) -> u8 = "CFBooleanGetValue";
+    fn CFRelease(value: u64) = "CFRelease";
 }
 
 // MARK: - Error mapping and fd helpers

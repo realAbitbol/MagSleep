@@ -9,7 +9,7 @@
 # Steps:
 #   1. Validate VERSION (strict X.Y.Z), a clean tree, and a not-yet-existing tag
 #   2. Validate the CHANGELOG section exists (the CI job fails without it)
-#   3. Bump the README VERSION= examples + DMG filenames and the Makefile default
+#   3. Bump README/Documentation version examples + DMG filenames and the Makefile default
 #   4. Commit "Release vX.Y.Z" + create the annotated tag vX.Y.Z
 #   5. Push branch + tag — CI builds from scratch, VirusTotal-scans, signs the
 #      Sparkle appcast, attests the artifacts, publishes, and commits the appcast
@@ -68,20 +68,23 @@ if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
     exit 1
 fi
 
-# Bump version references: README "From source" examples (VERSION=1.0.x) + DMG
-# filenames (MagSleep-1.0.x.dmg) and the Makefile default. Version-agnostic
+# Bump version references: README/docs "From source" examples (VERSION=1.0.x) +
+# DMG filenames (MagSleep-1.0.x.dmg) and the Makefile default. Version-agnostic
 # patterns so 2.x / 3.x bumps keep working (a "1\." prefix would silently
 # no-op past the next major).
-sed -i '' -E \
-    -e "s/VERSION=[0-9]+\.[0-9]+\.[0-9]+/VERSION=$VERSION/g" \
-    -e "s/MagSleep-[0-9]+\.[0-9]+\.[0-9]+\.dmg/MagSleep-$VERSION.dmg/g" \
-    README.md
+for doc in README.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md; do
+    [ -f "$doc" ] || continue
+    sed -i '' -E \
+        -e "s/VERSION=[0-9]+\.[0-9]+\.[0-9]+/VERSION=$VERSION/g" \
+        -e "s/MagSleep-[0-9]+\.[0-9]+\.[0-9]+\.dmg/MagSleep-$VERSION.dmg/g" \
+        "$doc"
+done
 sed -i '' -E "s/^VERSION \?= .*/VERSION ?= $VERSION/" Makefile
 
 # Commit + tag + push. --no-verify: the commit only touches docs/config (no
 # runtime code), and the release is gated by CI's `blood test` anyway — a stale-tool
 # failure in the pre-commit hook must not block the release.
-git add README.md CHANGELOG.md Makefile
+git add README.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md CHANGELOG.md Makefile
 if git diff --cached --quiet; then
     echo "error: version references already at $VERSION — nothing to commit" >&2
     exit 1

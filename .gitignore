@@ -7,3 +7,4 @@ docs/
 .cortexkit/
 __pycache__/
 *.pyc
+.ruff_cache/

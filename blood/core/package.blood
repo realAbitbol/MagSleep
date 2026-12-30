@@ -4,8 +4,14 @@ Package {
     test_caps: [.Fs, .Process, .Scheduler]
     ffi: Ffi {
         symbols: [
+            "CFBooleanGetTypeID",
+            "CFBooleanGetValue",
+            "CFGetTypeID",
+            "CFRelease",
+            "CFStringCreateWithCString",
             "IOConnectCallStructMethod",
             "IOObjectRelease",
+            "IORegistryEntryCreateCFProperty",
             "IOServiceClose",
             "IOServiceGetMatchingService",
             "IOServiceMatching",
@@ -26,6 +32,7 @@ Package {
             "fsync",
             "getpeereid",
             "getuid",
+            "kill",
             "listen",
             "localtime_r",
             "lstat",

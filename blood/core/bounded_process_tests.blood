@@ -39,7 +39,7 @@ test "bounded process captures stdout, stderr and exit codes" {
 }
 
 test "bounded process reports output truncation" {
-    provide { std.sys.SystemProcess } {
+    provide { std.sys.SystemProcess, PosixSys } {
         let r = run_bounded_process("/bin/bash", bp_args2("-c", "head -c 4200000 /dev/zero"), 5.0)
         assert r.termination_status == 0
         assert !r.timed_out
@@ -49,7 +49,7 @@ test "bounded process reports output truncation" {
 }
 
 test "bounded process preserves partial output on timeout" {
-    provide { std.sys.SystemProcess } {
+    provide { std.sys.SystemProcess, PosixSys } {
         let r = run_bounded_process("/bin/bash", bp_args2("-c", "printf partial; printf errpart >&2; sleep 5"), 0.3)
         assert r.timed_out
         assert (std.bytes.to_str(r.stdout.view_of()) ?? "") == "partial"
@@ -58,7 +58,7 @@ test "bounded process preserves partial output on timeout" {
 }
 
 test "bounded process timeout and grandchild pipe" {
-    provide { std.sys.SystemProcess } {
+    provide { std.sys.SystemProcess, PosixSys } {
         let sleep_args = Vec.new()
         sleep_args.push("30")
         let r1 = run_bounded_process("/bin/sleep", sleep_args, 0.3)
@@ -72,10 +72,23 @@ test "bounded process timeout and grandchild pipe" {
 }
 
 test "bounded process closes stdin so readers see EOF" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, PosixSys } {
         let r = run_bounded_process("/bin/cat", Vec.new(), 1.0)
         assert !r.timed_out
         assert r.termination_status == 0
         assert r.stdout.is_empty()
+    }
+}
+
+test "bounded process timeout kills descendants in process group" {
+    provide { std.sys.SystemProcess, PosixSys } {
+        let marker = "/tmp/magsleep-group-kill-${generate_request_id()}"
+        let cmd = "(sleep 0.6; echo survived > ${marker}) & wait"
+        let r = run_bounded_process("/bin/bash", bp_args2("-c", cmd), 0.2)
+        assert r.timed_out
+        let wait_args = Vec.new()
+        wait_args.push("1.0")
+        let _ = run_bounded_process("/bin/sleep", wait_args, 3.0)
+        assert !path_exists(marker)
     }
 }

@@ -35,7 +35,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 export PATH="$HOME/.blood/bin:$PATH"
 if [ "$(uname -m)" = "arm64" ] && command -v blood >/dev/null 2>&1; then
     mkdir -p "$ROOT_DIR/.build/tools"
-    ( cd "$ROOT_DIR" && blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
+    ( cd "$ROOT_DIR" && env -u SPARKLE_EDDSA_KEY blood build magsleep.verify_key.main --target macos-arm64 -o .build/tools/verify-sparkle-key ) || exit 1
     "$ROOT_DIR/.build/tools/verify-sparkle-key" "$ROOT_DIR/packaging/Info.plist" || {
         echo "error: SPARKLE_EDDSA_KEY does not match the app's SUPublicEDKey" >&2
         exit 1
@@ -50,8 +50,7 @@ fi
 # Locate generate_appcast: the fetched Sparkle tool, then PATH.
 GENERATE_APPCAST="${GENERATE_APPCAST:-}"
 if [ -z "$GENERATE_APPCAST" ] || [ ! -x "$GENERATE_APPCAST" ]; then
-    ROOT="$(pwd -P)"
-    GENERATE_APPCAST="$ROOT/.build/sparkle/bin/generate_appcast"
+    GENERATE_APPCAST="$ROOT_DIR/.build/sparkle/bin/generate_appcast"
 fi
 if [ ! -x "$GENERATE_APPCAST" ]; then
     GENERATE_APPCAST="$(command -v generate_appcast || true)"
@@ -70,7 +69,8 @@ fi
 # URL) and guard the rewrite so a format change can't silently 404 the feed.
 # Rewrite via a temp file so GNU and BSD sed both work (no `sed -i ''`).
 TMP_APPCAST="$(mktemp "$STAGE/appcast.xml.XXXXXX")"
-if ! sed -E "s|url=\"[^\"]*MagSleep-$VERSION\.zip\"|url=\"$ASSET_URL\"|" \
+VERSION_ESCAPED="$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')"
+if ! sed -E "s|url=\"[^\"]*MagSleep-$VERSION_ESCAPED\.zip\"|url=\"$ASSET_URL\"|" \
         "$STAGE/appcast.xml" > "$TMP_APPCAST"; then
     rm -f "$TMP_APPCAST"
     echo "error: enclosure URL rewrite failed for $TAG" >&2
@@ -84,10 +84,21 @@ if ! grep -Fq "releases/download/$TAG/" "$STAGE/appcast.xml"; then
 fi
 # The NEW entry must be EdDSA-signed. (The seed's older entries are already
 # signed, so check the new item specifically, not just any signature.)
-SIGNATURE_CONTEXT="$(grep -A5 -F "releases/download/$TAG/" "$STAGE/appcast.xml" || true)"
-if [[ "$SIGNATURE_CONTEXT" != *"sparkle:edSignature"* ]]; then
-    echo "error: no EdDSA signature on the $TAG appcast entry — SPARKLE_EDDSA_KEY mismatch?" >&2
-    exit 1
-fi
+python3 - "$STAGE/appcast.xml" "$ASSET_URL" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+path, asset_url = sys.argv[1], sys.argv[2]
+sparkle = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+root = ET.parse(path).getroot()
+for item in root.findall(".//item"):
+    enclosure = item.find("enclosure")
+    if enclosure is not None and enclosure.get("url") == asset_url:
+        if enclosure.get(f"{{{sparkle}}}edSignature"):
+            sys.exit(0)
+        break
+print(f"error: no EdDSA signature on the new appcast entry for {asset_url}", file=sys.stderr)
+sys.exit(1)
+PY
 
 echo "signed appcast entry for $TAG"

@@ -8,6 +8,20 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.4.10] - 2026-12-30
+
+### Added
+
+- **Dormant state when the MagSafe cable is unplugged**: the helper polls the `AppleHPMInterfaceType11` `ConnectionActive` property, suppresses SMC writes while disconnected, clears write deduplication, and resumes the selected mode (or Quit restore) when the cable reconnects. The menu bar shows `cable.connector.slash` and **Dormant — MagSafe unplugged**, mode items explain that the selected mode applies on reconnect, and `get led status` reports `dormant (MagSafe unplugged)`.
+- Updated README memory figures to measured 1.4.9 values (4.9 MB bundle, 78–79 MB RSS / ~31 MB physical footprint) and the current helper size (~636 KB).
+
+### Fixed
+
+- **Main-thread and state safety**: merged callback state writes so background completions made during modal alerts are preserved; AppleScript mode commands and onboarding completion now run off the main thread; timed-out bounded processes kill their process group; daemon shutdown deregisters IOKit power/display notifications; external helper replacement is detected by file fingerprint and re-hashed.
+- **Resilience and recovery**: retained the last good sun schedule across wake and failed refreshes; prevented stale-sleep healing during pending sleep; refreshed cable/display state on wake; preserved dormant state across transient IOKit failures and failed open after bounded unknown state; avoided redundant config writes when re-sending the same mode; bounded sun-fetch timeout; reduced idle polling wakeups; fixed legacy display fallback polling; exposed `magsafeConnected` in helper `--status`; made `--reset` and uninstall fail when LED restoration fails.
+- **App reliability**: preserved the previous cable state on unknown probes, restored helper activation in the recovery path, fixed initial menu enablement, guarded install/uninstall/launch actions while busy, released onboarding handles on success, shortened quit suspend timeout, disabled sudden termination, and skipped helper hashing for status-text queries.
+- **Build/release hardening**: install rollback is armed only after the old job unloads; Sparkle signing uses fixed root paths and XML-validated signatures; Sparkle cache verifies its recorded SHA-256 and signature; build provenance includes untracked files; shell/plist syntax checks run in the pre-commit hook; pre-commit cleanup; README split into focused documentation files.
+
 ## [1.4.9] - 2026-12-30
 
 ### Changed
