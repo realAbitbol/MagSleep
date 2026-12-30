@@ -3,6 +3,27 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.5.0</title>
+            <pubDate>Wed, 30 Dec 2026 21:05:42 +0000</pubDate>
+            <sparkle:version>20261230205951</sparkle:version>
+            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Added
+
+- **Agent notifications**: AI agents can signal through the MagSafe LED with `magsleep-agent needs-input` (amber blink, auto-clears after 5 minutes or on `clear`), `done` (green blink for 5 seconds), and `clear`. An unexpired waiting `needs-input` resumes after a `done` overlay expires; a new `needs-input` cancels `done`; `clear` clears both. Signals override the active mode while present and are ignored when MagSleep is suspended by Quit.
+- **Set agent notifications** menu item: opens a small window with a copy-paste instruction prompt and a **Copy** button; clicking Copy places the instructions on the pasteboard and closes the window.
+- `agent_notifications.txt` and `Documentation/AGENT_SIGNALS.md` with the universal CLI contract and researched, concrete setup for omp, OpenCode, Hermes, Claude Code, Codex, Cursor, GitHub Copilot CLI, Gemini CLI, Windsurf, Cline, Roo, Continue, Zed, and Aider. `build-app.sh` bundles `magsleep-agent` and `agent_notifications.txt` inside MagSleep.app.
+
+### Changed
+
+- Build app, helper, and tool binaries with `--release --opt=z --lto=full` locally and in CI, reducing the app binary to ~423 KB and helper to ~372 KB while preserving short build times.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.0/MagSleep-1.5.0.zip" length="2326046" type="application/octet-stream" sparkle:edSignature="RVvj92au1XHLwnnK2/u5kRKlGoVhVQ097NcGvNmLaLfRckVhTOQOEVMPqFR+usCDdmxDm2Qw/ZOz2Q7OnaXzCA=="/>
+        </item>
+        <item>
             <title>1.4.9</title>
             <pubDate>Wed, 30 Dec 2026 12:25:45 +0000</pubDate>
             <sparkle:version>20261230122114</sparkle:version>
@@ -31,29 +52,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.8/MagSleep-1.4.8.zip" length="2444636" type="application/octet-stream" sparkle:edSignature="q1rMcVumbXsKZjvMj1L69jKStu9BsNuTViYHEBs3gT7Q5JEeRmZ48JLDkK9xt8dJjAk9aOYnZc579dnZggU4Ag=="/>
-        </item>
-        <item>
-            <title>1.4.7</title>
-            <pubDate>Tue, 29 Dec 2026 17:20:15 +0000</pubDate>
-            <sparkle:version>20261229170130</sparkle:version>
-            <sparkle:shortVersionString>1.4.7</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Changed
-
-- Reorganized the menu bar menu: Sleep Mode, Night Schedule, Always Off are grouped as exclusive modes; removed Disabled and Report a Problem; moved Buy me a coffee above About MagSleep; removed separators after Launch at Login and before Uninstall MagSleep; replaced numeric menu tags with named constants.
-- **Night Schedule is now an exclusive mode** (`mode=nightSchedule`): LED off from sunset to sunrise and macOS control during the day. Legacy `nightScheduleEnabled=true` configs migrate to it.
-- **Disabled removed** from the menu, daemon commands, AppleScript API, `--status` JSON, and docs; legacy `enabled=false` configs migrate to Sleep Mode. Quitting MagSleep now sends a suspend request that restores the LED to macOS; reopening the app resumes the configured mode.
-- Mode menu items are disabled with explanatory tooltips when the helper is missing, not running, or needs an update.
-- Updated the Blood toolchain pin and build/release checks from 0.0.25 to 0.0.26; `blood rewrite --to 0.0.26 --from 0.0.25 --apply` reported zero source rewrites needed.
-
-### Fixed
-
-- When MagSleep is suspended by Quit, the helper retries restoring the LED to macOS if the initial SMC write fails, then stops writing once restored.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.7/MagSleep-1.4.7.zip" length="2444632" type="application/octet-stream" sparkle:edSignature="CrQFcM8ouwdzGqzvochm6PG3tXFHtkKiJ7Lx145sg/AwRfNiPx4tWmXg5XmQEzAFxBwvHAs/r/EBk7ZpXnILCg=="/>
         </item>
         <item>
             <title>1.3.8</title>

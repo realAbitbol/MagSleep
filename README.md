@@ -15,7 +15,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 ![License](https://img.shields.io/badge/personal%20use-welcome-lightgrey)
 
 <!-- VT_BADGE -->
-[![VirusTotal](https://img.shields.io/badge/VirusTotal-1%20malicious%2F74-4c1?logo=virustotal)](https://www.virustotal.com/gui/file/0bc2f1e6b3976779a880714fa29e83909f176110fb94913f365756364eca8fa9/detection)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-1%20malicious%2F74-4c1?logo=virustotal)](https://www.virustotal.com/gui/file/50b24e6304618bb5c162f4ad81c08ef7b9c0df9fc0204608d22745e66e6dc878/detection)
 <!-- /VT_BADGE -->
 
 </div>

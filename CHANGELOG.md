@@ -19,6 +19,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Changed
 
 - Build app, helper, and tool binaries with `--release --opt=z --lto=full` locally and in CI, reducing the app binary to ~423 KB and helper to ~372 KB while preserving short build times.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/50b24e6304618bb5c162f4ad81c08ef7b9c0df9fc0204608d22745e66e6dc878/detection)
 
 ## [1.4.11] - 2026-12-30
 
