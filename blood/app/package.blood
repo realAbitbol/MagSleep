@@ -188,8 +188,11 @@ Package {
             "unregisterAndReturnError:",
             "wrappingLabelWithString:",
         ]
-        macos: Link {
-            frameworks: ["AppKit", "IOKit", "CoreFoundation", "ServiceManagement"]
-        }
+        links: [
+            Link {
+                target: "macos"
+                frameworks: ["AppKit", "IOKit", "CoreFoundation", "ServiceManagement"]
+            }
+        ]
     }
 }

@@ -53,6 +53,8 @@ Package {
             "unlink",
             "write",
         ]
-        macos: Link { frameworks: ["IOKit", "CoreFoundation"] }
+        links: [
+            Link { target: "macos", frameworks: ["IOKit", "CoreFoundation"] }
+        ]
     }
 }

@@ -38,8 +38,8 @@ Package {
             "stringWithUTF8String:",
             "tag",
         ]
-        macos: Link {
-            frameworks: ["Foundation"]
-        }
+        links: [
+            Link { target: "macos", frameworks: ["Foundation"] }
+        ]
     }
 }

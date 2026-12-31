@@ -39,8 +39,11 @@ Package {
             "magsleep_power_callback",
             "printStatus",
         ]
-        macos: Link {
-            frameworks: ["IOKit", "CoreFoundation", "SystemConfiguration", "CoreServices", "CoreGraphics"]
-        }
+        links: [
+            Link {
+                target: "macos"
+                frameworks: ["IOKit", "CoreFoundation", "SystemConfiguration", "CoreServices", "CoreGraphics"]
+            }
+        ]
     }
 }
