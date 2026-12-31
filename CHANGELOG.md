@@ -13,6 +13,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Fixed
 
 - Menu bar icon left-click reliability on macOS 27: the status item now uses button target/action with mouse-up handling and presents its menu explicitly instead of relying on `NSStatusItem.menu`.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/6c29164f0b974a24ae61e4e1ad07fc0f097bb50b76758131b2f431521efe44d8/detection)
 
 ## [1.5.2] - 2026-12-31
 
