@@ -8,11 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
-## [1.5.5] - 2026-12-31
+## [1.5.6] - 2026-12-31
 
 ### Changed
 
 - Removed the first-run onboarding window. A fresh launch defaults to **Sleep Mode** and prompts once to install the helper; cancelling the install or helper update quits MagSleep.
+- Release CI now runs `scan` and `repair-tools` on `ubuntu-latest`, while macOS jobs use `macos-latest`; `fetch-sparkle.sh` and `virustotal-scan.sh` are portable to Linux.
+- VirusTotal polling now has a 300-second wall-clock deadline and bounded retries so a slow scan cannot block publishing indefinitely.
 - Release builds now use `macos-latest` instead of `xcode-27`.
 - Uninstall now removes `/Applications/MagSleep.app`, the root-owned `/var/run/magsleep-install.lock`, and user preferences, caches, logs, HTTP storage, and saved state after the app exits; the app no longer attempts preferences cleanup before termination.
 - Uninstall cleanup runs from the bundled user-level cleanup script after the app returns, and Launch at Login is disabled before cleanup.
@@ -21,6 +23,8 @@ it for the GitHub release body and the in-app Sparkle update notes.
 
 ### Fixed
 
+- Fixed Linux `scan` checksum calculation by using `sha256sum` with a `shasum` fallback.
+- Fixed release workflow reliability after the `v1.5.5` scan job lost runner communication.
 - Uninstall cleanup now deletes `com.magsleep.MagSleep` defaults as the logged-in user and handles a trailing slash in the resources path.
 - Refused admin authorization during install or update now exits cleanly instead of leaving a half-configured app running.
 - Removed dead app/core helpers, unused ObjC selectors, no-op branches, and obsolete onboarding state after the onboarding removal.
