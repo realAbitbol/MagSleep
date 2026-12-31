@@ -5,10 +5,10 @@ Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xco
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.5.0    # build dist/MagSleep.app
+make app VERSION=1.5.1    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.5.0    # dist/MagSleep-1.5.0.dmg
+make dmg VERSION=1.5.1    # dist/MagSleep-1.5.1.dmg
 ```
 
 ## Build targets
@@ -37,4 +37,4 @@ The app version is written to the app's `Info.plist`; `CFBundleVersion` is a det
 
 ## Tests
 
-`make test` runs `blood test` over the workspace (83 tests: 61 in `blood/core`, 13 in `blood/app`, 7 in `blood/helper`, 1 in `blood/agent`, 1 in `blood/tools/verify-key`): request → config transitions, config decoding/fallback and safe atomic writes, LED target logic, the pure daemon LED state machine and watchdog self-heal, dormant cable transitions, agent signal state/blink/expiry/command lifetimes, display-power state parsing and clamshell rules, SMC layout/offset assertions/constants, socket protocol round-trips and escaping, socket framing/peer authorization/path ownership, the `HelperConnection` client, live socket-server integration (responder-none daemon path, idle sweep, restart, client cap), bounded subprocess execution/truncation/partial-timeout output, Unix socket helpers, Mach-O content hashing (thin + fat 32/64-bit, big-endian headers, lipo fixtures), helper lifecycle and version/hash precedence, sun schedule parsing/freshness, app menu/status/dormant copy, agent window style/visibility, AppleScript status records, helper install argument ordering, helper status JSON/log rotation/wake buffering/sun-fetch/display-sleep conversion, agent CLI command mapping, and the verify-key RFC 8032 vector.
+`make test` runs `blood test` over the workspace (84 tests: 61 in `blood/core`, 13 in `blood/app`, 8 in `blood/helper`, 1 in `blood/agent`, 1 in `blood/tools/verify-key`): request → config transitions, config decoding/fallback and safe atomic writes, LED target logic, the pure daemon LED state machine and watchdog self-heal, dormant cable transitions, agent signal state/blink/expiry/command lifetimes, display-power state parsing and clamshell rules, SMC layout/offset assertions/constants, socket protocol round-trips and escaping, socket framing/peer authorization/path ownership, the `HelperConnection` client, live socket-server integration (responder-none daemon path, idle sweep, restart, client cap), bounded subprocess execution/truncation/partial-timeout output, Unix socket helpers, Mach-O content hashing (thin + fat 32/64-bit, big-endian headers, lipo fixtures), helper lifecycle and version/hash precedence, sun schedule parsing/freshness, app menu/status/dormant copy, agent window style/visibility, AppleScript status records, helper install argument ordering, helper status JSON/log rotation/wake buffering/sun-fetch/display-sleep conversion, agent CLI command mapping, and the verify-key RFC 8032 vector.

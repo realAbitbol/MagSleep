@@ -107,6 +107,30 @@ pub extern service HelperSys {
     fn SCDynamicStoreCopyConsoleUser(store: u64, mut uid: magsleep.core.U32Box, mut gid: magsleep.core.U32Box) -> u64 = "SCDynamicStoreCopyConsoleUser";
     fn CGMainDisplayID() -> u32 = "CGMainDisplayID";
     fn CGDisplayIsAsleep(display: u32) -> i32 = "CGDisplayIsAsleep";
+    fn CGGetOnlineDisplayList(max_displays: u32, @ptr mut displays: [u32], mut count: magsleep.core.U32Box) -> i32 = "CGGetOnlineDisplayList";
+}
+
+pub fn online_displays_asleep() -> Option<bool> needs { HelperSys } {
+    let displays: [u32; 32] = [0; 32]
+    let count = magsleep.core.U32Box { value: 0 }
+    let err = HelperSys.CGGetOnlineDisplayList(32, mut displays, mut count)
+    if err != 0 || count.value == 0 {
+        return .None
+    }
+    let limit = if count.value > 32 { 32 } else { count.value }
+    let all_asleep = true
+    for i in 0..limit.to_u64() {
+        let state = cg_display_asleep_state(displays[i], HelperSys.CGDisplayIsAsleep(displays[i]))
+        match state {
+            .Some(asleep) => {
+                if !asleep {
+                    return .Some(false)
+                }
+            }
+            .None => return .None,
+        }
+    }
+    .Some(all_asleep)
 }
 
 priv fn cf_kind(value: u64) -> u64 needs { HelperSys } {

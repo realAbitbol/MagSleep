@@ -15,6 +15,12 @@ test "sun schedule parses corebrightnessdiag output and ignores sibling keys" {
             assert hm.0 == 4 && hm.1 == 35
             let hm2 = ss_utc_hour_min(schedule.sunset)
             assert hm2.0 == 18 && hm2.1 == 55
+            assert schedule.next_sunrise > schedule.sunrise
+            assert schedule.next_sunset > schedule.sunset
+            let now = parse_utc_datetime_epoch("2026-08-07 12:00:00 +0000") ?? 0
+            assert schedule.next_transition(now) == .Some(schedule.sunset)
+            let after_sunset = parse_utc_datetime_epoch("2026-08-07 19:00:00 +0000") ?? 0
+            assert schedule.next_transition(after_sunset) == .Some(schedule.next_sunrise)
         }
         .None => assert false,
     }

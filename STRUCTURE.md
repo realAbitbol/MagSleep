@@ -35,7 +35,7 @@ MagSleep/
 - `power.blood` — event loop, socket handlers, config-persist transaction, SMC/display/night schedule logic, MagSafe cable poll and dormant state, sun worker, wake buffer, shutdown.
 - `status.blood` — read-only status JSON.
 - `config_io.blood`, `log.blood`.
-- Tests: `helper_tests.blood` (7 tests: status JSON, log limiting, log rotation, wake buffer, persist-failure response, sun-fetch status, CoreGraphics display state).
+- Tests: `helper_tests.blood` (8 tests: status JSON, log limiting, log rotation, wake buffer, persist-failure response, sun-fetch status, sun-worker EOF exit, CoreGraphics display state).
 
 **`blood/app` (`magsleep.app`, entry `magsleep.app.main`):**
 - `main.blood` — class registration, single-instance check, NSApplication setup, callbacks, AppleScript command IMP shims, background dispatch worker/service layer, and the raw ObjC callback bridge. The only app file requiring `std.Unsafe`.

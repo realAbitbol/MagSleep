@@ -10,7 +10,6 @@ pub fn main() -> u8 {
         std.sys.SystemStdio,
         std.sys.SystemEnv,
         std.sys.SystemProcess,
-        std.sys.Clock.Live,
         std.sys.Signals.Live,
         std.tasks.PoolTasks,
         magsleep.core.PosixSys,

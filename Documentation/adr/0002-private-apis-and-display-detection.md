@@ -34,8 +34,11 @@ Real-world precedent: SleepWatcher 2.2.1-applesilicon detects display sleep by p
 `IOMFBBrightnessLevel` (CFNumber): nonzero when displays are on (e.g. ~10.9M), exactly `0` during
 `pmset displaysleepnow` and idle display sleep, returning to nonzero on wake. External framebuffer
 shims (`external = true`, `dispext0`…) keep nonzero brightness during display sleep, so they cannot
-be used as a sleep signal. `IOPMrootDomain` exposes `AppleClamshellState` (bool); in clamshell with
-an external display the built-in panel is off by definition.
+be used as a sleep signal. A root LaunchDaemon probe verified on macOS 27.3.1 that
+`CGDisplayIsAsleep` returns `1` for all online displays during display sleep, including external
+displays in clamshell; `CGDisplayRegisterReconfigurationCallback`, `IODisplayWrangler`, and external
+`IOMobileFramebufferShim` interest notifications delivered no display-sleep events.
+`IOPMrootDomain` exposes `AppleClamshellState` (bool) for the framebuffer fallback path.
 
 ## Decision
 
@@ -52,27 +55,31 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
    asleep/not fully awake; missing/invalid = unknown). A positive awake result clears a stale sleep
    flag (and display-asleep flag) via `DaemonLEDState.healStaleSleep`; unknown never produces a false
    awake. `SystemPowerState.isAwake(fromPowerManagement:)` holds the pure mapping.
-4. **Display-off detection (primary):** at startup enumerate `IOMobileFramebuffer` services. If an
+4. **Display-off detection (primary):** poll `CGDisplayIsAsleep` for all online displays every
+   second; all asleep means display sleep, including external displays and clamshell. If
+   `CGDisplayIsAsleep` is unavailable, enumerate `IOMobileFramebuffer` services. If an
    internal panel (`external != true`) exposes `IOMFBBrightnessLevel`, poll every 1 second and let
    `DisplayPowerState.isDisplayAsleep(framebuffers:clamshellState:)` decide:
    - any internal brightness `> 0` → displays awake (`false`);
    - all internal brightness `0` → displays asleep (`true`);
    - clamshell (`AppleClamshellState == true`) **and** an external framebuffer exists → unknown
-     (`nil`), keep current state (the internal panel is intentionally off; external-only display
-     sleep is not auto-detected; full system sleep still works);
+     (`nil`) in the fallback path, keep current state; the primary `CGDisplayIsAsleep` path
+     detects external-only display sleep in clamshell (verified in a root LaunchDaemon);
    - no internal framebuffer or malformed brightness → unknown (`nil`).
    External framebuffer brightness is ignored. The poll runs while suspended by Quit as well, but
    periodic SMC writes are skipped; a transition from a forced color to system control is restored
    immediately, and reopening the app resumes the tracked state.
-5. **Display-off fallback:** if no internal framebuffer brightness exists at startup, seed the
-   display state from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to legacy
-   `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
+5. **Display-off fallback:** if `CGDisplayIsAsleep` is unavailable for all online displays, use the
+   internal framebuffer brightness path; if no internal framebuffer brightness exists at startup,
+   seed the display state from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to
+   legacy `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
    `deviceHasPoweredOn`) so systems exposing only that path retain prior behavior.
 6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` from `/usr/libexec` or `/usr/bin`
-   every 30 minutes through `BoundedProcess` (10s timeout), trying each candidate until one parses;
+   through `BoundedProcess` (10s timeout), trying each candidate until one parses; refresh at the
+   next parsed sunrise/sunset, with a 30-minute fallback when transition times are unavailable;
    trigger an immediate refresh on system wake, invalidate schedules whose date is stale, and fall
-   back to a local 20:00–07:00 night window on absence/parse failure/timeout. The 3s re-assert timer
-   converges across the night boundary.
+   back to a local 20:00–07:00 night window on absence/parse failure/timeout. The worker blocks on
+   a request pipe instead of polling; the 3s re-assert timer converges across the night boundary.
 7. **Diagnostics:** expose a read-only `magsleep-helper --status` JSON snapshot and `make doctor`
    (`scripts/doctor.sh`, no sudo) so support can inspect installed/bundled helper hashes/revisions,
    socket/launchd state, config, xattrs, and codesign without privileged writes. App operation

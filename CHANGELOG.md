@@ -8,6 +8,19 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.1] - 2026-12-31
+
+### Changed
+
+- Display sleep detection now polls `CGDisplayIsAsleep` for all online displays, adding external-display and clamshell detection; internal framebuffer brightness and legacy `IODisplayWrangler` paths remain as fallbacks.
+- Sun schedule refresh now runs at the next parsed sunrise/sunset with a 30-minute fallback; the off-main worker blocks on a request pipe instead of polling every second.
+- Disabled the idle agent-signal timer when no signal is active, removing redundant once-per-second `.Off` SMC writes.
+- Removed the unused helper `Clock` capability.
+
+### Fixed
+
+- Sun worker now exits cleanly on request-pipe EOF during daemon shutdown.
+
 ## [1.5.0] - 2026-12-30
 
 ### Added

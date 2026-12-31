@@ -1,7 +1,7 @@
 Package {
     name: "magsleep.helper"
     entry: "magsleep.helper.main"
-    caps: [.Process, .Env, .Stdio, .Clock, .Scheduler]
+    caps: [.Process, .Env, .Stdio, .Scheduler]
     test_caps: []
     deps: [Dep { name: "magsleep.core", caps: [.Process], allow_ffi: true }]
     ffi: Ffi {
@@ -16,6 +16,7 @@ Package {
             "CFRelease",
             "CFStringCreateWithCString",
             "CGDisplayIsAsleep",
+            "CGGetOnlineDisplayList",
             "CGMainDisplayID",
             "IOAllowPowerChange",
             "IOIteratorNext",

@@ -4,12 +4,38 @@ namespace magsleep.core
 pub struct SunSchedule {
     pub sunrise: i64
     pub sunset: i64
+    pub next_sunrise: i64 = 0
+    pub next_sunset: i64 = 0
 }
 
 pub fn SunSchedule.parsing(text: str) -> Option<SunSchedule> {
     let sunrise = extract_sun_line(text, "sunrise") ?? return .None
     let sunset = extract_sun_line(text, "sunset") ?? return .None
-    .Some(SunSchedule { sunrise: sunrise, sunset: sunset })
+    let next_sunrise = match extract_sun_line(text, "nextSunrise") {
+        .Some(value) => value
+        .None => 0
+    }
+    let next_sunset = match extract_sun_line(text, "nextSunset") {
+        .Some(value) => value
+        .None => 0
+    }
+    .Some(SunSchedule {
+        sunrise: sunrise,
+        sunset: sunset,
+        next_sunrise: next_sunrise,
+        next_sunset: next_sunset,
+    })
+}
+
+pub fn SunSchedule.next_transition(schedule: SunSchedule, now_epoch: i64) -> Option<i64> {
+    let candidates: [i64; 4] = [schedule.sunrise, schedule.sunset, schedule.next_sunrise, schedule.next_sunset]
+    let best: i64 = 0
+    for candidate in candidates {
+        if candidate > now_epoch && (best == 0 || candidate < best) {
+            best = candidate
+        }
+    }
+    if best == 0 { .None } else { .Some(best) }
 }
 
 pub fn SunSchedule.is_fresh(schedule: SunSchedule, now_epoch: i64) -> bool {

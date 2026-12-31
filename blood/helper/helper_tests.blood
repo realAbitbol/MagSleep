@@ -138,6 +138,19 @@ test "sun schedule output only accepted from successful corebrightnessdiag run" 
     assert sun_schedule_from_process(bp_result(0, false, "garbage")).is_none()
 }
 
+test "sun worker exits immediately on request pipe EOF" {
+    provide { magsleep.core.PosixSys, std.sys.SystemProcess } {
+        let pair = magsleep.core.create_pipe() ?? {
+            assert false
+            return
+        }
+        magsleep.core.close_raw(pair.1)
+        let slot = std.sync.Shared.new_mutex(SunFetchSlot { schedule: .None, generation: 0 })
+        sun_worker(move slot, pair.0)
+        assert true
+    }
+}
+
 test "helper log rotation keeps one backup and recreates log" {
     provide { magsleep.core.PosixSys, std.mem.Arena } {
         let base = "/tmp/mgs-log-${magsleep.core.generate_request_id()}"
