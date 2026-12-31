@@ -14,7 +14,7 @@ When you first try to open a downloaded MagSleep, macOS may show one of these di
 
 - *"MagSleep cannot be opened because the developer cannot be verified."*
 - *"MagSleep cannot be opened because it is not from an identified developer."*
-- *"MagSleep-1.5.3.dmg cannot be opened because it was not downloaded from the App Store."*
+- *"MagSleep-1.5.4.dmg cannot be opened because it was not downloaded from the App Store."*
 
 Try these in order — stop as soon as one works:
 
@@ -33,7 +33,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.5.3.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.5.4.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**
@@ -67,7 +67,7 @@ No output means the flag is gone and Gatekeeper will no longer block it.
 
 **From the app:** **Uninstall MagSleep…** → confirm → admin password.
 
-That restores macOS LED control, unloads and deletes the helper and LaunchDaemon, turns off Launch at Login, and quits. Delete `MagSleep.app` afterwards if you want.
+That restores macOS LED control, unloads and deletes the helper and LaunchDaemon, removes `MagSleep.app` and the user preferences/caches/logs, turns off Launch at Login, and quits.
 
 **From the terminal:**
 
@@ -80,6 +80,13 @@ sudo rm -f /var/run/magsleep.sock
 sudo rm -rf /Library/Preferences/MagSleep
 sudo rm -rf /Library/Logs/MagSleep
 sudo rm -rf /tmp/magsleep
+sudo rm -f /var/run/magsleep-install.lock
+sudo rm -rf /Applications/MagSleep.app
+defaults delete com.magsleep.MagSleep 2>/dev/null || true
+rm -f ~/Library/Preferences/com.magsleep.MagSleep.plist
+rm -rf ~/Library/Logs/MagSleep ~/Library/Caches/com.magsleep.MagSleep ~/Library/HTTPStorages/com.magsleep.MagSleep
+rm -rf ~/Library/Saved\ Application\ State/com.magsleep.MagSleep.savedState
+rm -rf ~/Library/Application\ Support/MagSleep
 ```
 
 Terminal-only cleanup cannot remove the `SMAppService` Launch at Login registration; turn it off from **System Settings → General → Login Items** or use **Uninstall MagSleep…** in the app. Also remove `/Library/PrivilegedHelperTools/.magsleep-stage.*` if a previously interrupted install left one behind.

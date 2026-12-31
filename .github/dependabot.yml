@@ -1,4 +1,4 @@
-# Keeps the pinned GitHub Action SHAs (and the SwiftPM dependencies) current.
+# Keeps the pinned GitHub Action SHAs current.
 #
 # Workflow actions are pinned to commit SHAs rather than mutable major tags
 # (see the comment in release.yml): the release job holds the app's Sparkle
@@ -19,7 +19,3 @@ updates:
       codeql-action:
         patterns:
           - "github/codeql-action*"
-  - package-ecosystem: "swift"
-    directory: "/"
-    schedule:
-      interval: "weekly"

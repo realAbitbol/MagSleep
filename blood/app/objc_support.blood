@@ -61,7 +61,6 @@ priv extern service FoundationRaw {
     @objc("standardUserDefaults") fn standard_defaults(cls: ObjH) -> ObjH
     @objc("boolForKey:") fn defaults_bool(obj: ObjH, key: ObjH) -> u8
     @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
-    @objc("removePersistentDomainForName:") fn defaults_remove_domain(obj: ObjH, domain: ObjH)
     @objc("performSelector:withObject:afterDelay:") fn perform_after_delay(obj: ObjH, sel: objc.ObjcSel, arg: Option<ObjH>, delay: f64)
     fn ns_user_name() -> ObjH = "NSUserName";
 

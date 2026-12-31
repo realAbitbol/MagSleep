@@ -20,7 +20,7 @@ That's it. Sleep and wake are handled automatically. **Quit MagSleep** returns t
 | **Check for Updates…** | Check for app updates via Sparkle (also checked automatically twice a day); disabled when the updater cannot start |
 | **Set agent notifications** | Open a window with a copy-paste prompt for an AI agent; **Copy** copies the instructions and closes the window |
 | **Update Helper…** | Shown only when the installed helper differs from the helper bundled with this app; reinstalls it with an admin prompt |
-| **Uninstall MagSleep…** | Full cleanup, then quit |
+| **Uninstall MagSleep…** | Remove the helper, app, user data, and Launch at Login, then quit |
 | **Buy me a coffee** | [ko-fi.com/realabitbol](https://ko-fi.com/realabitbol) |
 | **About MagSleep…** | App version and helper status |
 | **Quit MagSleep** | Restore the LED to macOS, suspend MagSleep, and quit (reopening resumes the selected mode) |

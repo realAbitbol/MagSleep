@@ -11,11 +11,12 @@ MagSleep/
 │   ├── core/                  # magsleep.core shared library + sibling tests
 │   ├── helper/                # magsleep.helper privileged LaunchDaemon
 │   ├── app/                   # magsleep.app menu bar app
+│   ├── agent/                 # magsleep.agent CLI (magsleep-agent)
 │   ├── tools/verify-key/      # magsleep.verify_key Sparkle key verifier
 │   └── third_party/objc/      # vendored pkg/objc helpers (handles, ClassBuilder, dispatch)
 ├── packaging/                 # Info.plist template, LaunchDaemon plist, sdef, AppIcon.icns
 ├── scripts/                   # Build, Sparkle fetch, release, runtime helper, support scripts
-├── Documentation/             # user guides (INSTALL, USAGE, AGENT_SIGNALS, AUTOMATION, DEVELOPMENT, RELEASING), menu.png, adr/
+├── Documentation/             # user guides (INSTALL, USAGE, AGENT_SIGNALS, AUTOMATION, DEVELOPMENT, RELEASING), menu-1.5.0.png, adr/
 ├── appcast/                   # Sparkle appcast feed
 ├── .github/workflows/         # release.yml, codeql.yml
 ├── dist/                      # Build output (MagSleep.app, DMG, ZIP, SBOM) — gitignored
@@ -85,7 +86,7 @@ MagSleep/
 - FFI declarations live in `extern service` blocks; callbacks are `@c_fn` with no `needs` and open required services via nested `provide`.
 - AppKit/ObjC selectors use custom `ObjH` handles; nullable ObjC returns use `Option<ObjH>`; custom classes register through vendored `objc.ClassBuilder` with `_ctx` u64 ivar pointing to malloc'd `AppContext`.
 - Sparkle is runtime-loaded; no `-framework Sparkle`.
-- Tests are sibling `*_tests.blood` files using `blood test`; current total is 83 (61 core, 13 app, 7 helper, 1 agent, 1 verify-key).
+- Tests are sibling `*_tests.blood` files using `blood test`; current total is 84 (61 core, 13 app, 8 helper, 1 agent, 1 verify-key).
 - `blood-lint.json` intentionally allows `empty_catch_swallow`, `silent_catch`, and `unsafe_text_push_byte` because privilege-boundary best-effort cleanup and byte-oriented protocol builders are pervasive; intentional swallows should be reviewed explicitly in code review.
 - Root `install-helper.sh` uses `/var/run/magsleep-install.lock` as its only pre-verification write; all other privileged writes happen after bundle/pin validation.
 - The release workflow requires protected `v*` tags and protected `master` branch rules (required review for workflows/scripts); these are repository settings, not YAML-enforceable.

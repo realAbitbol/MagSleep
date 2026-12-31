@@ -8,6 +8,18 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.4] - 2026-12-31
+
+### Changed
+
+- Release builds now use `macos-latest` instead of `xcode-27`.
+- Uninstall now removes `/Applications/MagSleep.app`, the root-owned `/var/run/magsleep-install.lock`, and user preferences, caches, logs, HTTP storage, and saved state after the app exits; the app no longer attempts preferences cleanup before termination.
+
+### Fixed
+
+- Uninstall cleanup now deletes `com.magsleep.MagSleep` defaults as the logged-in user and handles a trailing slash in the resources path.
+- Removed obsolete SwiftPM Dependabot configuration and refreshed structure and ADR documentation.
+
 ## [1.5.3] - 2026-12-31
 
 ### Fixed

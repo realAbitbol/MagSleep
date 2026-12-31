@@ -124,10 +124,3 @@ pub fn helper_status_summary() -> (bool, bool, magsleep.core.OperationMode) need
     let running = magsleep.core.probe_default()
     (true, running, config.mode)
 }
-
-pub fn remove_preferences_domain() needs { FoundationRaw, std.mem.Arena } {
-    let defaults = FoundationRaw.standard_defaults(FoundationRaw.nsuserdefaults())
-    let bid = bundle_identifier_str()
-    let bundle = nsstring_or_empty(bid)
-    FoundationRaw.defaults_remove_domain(defaults, bundle)
-}

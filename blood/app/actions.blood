@@ -388,7 +388,6 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
                 .Err(_) => {}
             }
         }
-        remove_preferences_domain()
         terminate_app()
         return state
     }

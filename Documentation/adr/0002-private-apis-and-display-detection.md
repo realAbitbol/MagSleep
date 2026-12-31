@@ -70,9 +70,9 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
    periodic SMC writes are skipped; a transition from a forced color to system control is restored
    immediately, and reopening the app resumes the tracked state.
 5. **Display-off fallback:** if `CGDisplayIsAsleep` is unavailable for all online displays, use the
-   internal framebuffer brightness path; if no internal framebuffer brightness exists at startup,
-   seed the display state from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to
-   legacy `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
+   internal framebuffer brightness path; if no internal framebuffer exists, seed the display state
+   from `CGMainDisplayID`/`CGDisplayIsAsleep` (best effort) and fall back to legacy
+   `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
    `deviceHasPoweredOn`) so systems exposing only that path retain prior behavior.
 6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` from `/usr/libexec` or `/usr/bin`
    through `BoundedProcess` (10s timeout), trying each candidate until one parses; refresh at the
