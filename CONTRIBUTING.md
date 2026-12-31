@@ -53,7 +53,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 make install-hooks   # optional: run the same checks as the pre-commit hook
 make test            # blood test
 make lint            # blood check + blood lint
-make app VERSION=1.5.2
+make app VERSION=1.5.3
 codesign --verify --deep --strict dist/MagSleep.app
 make doctor          # read-only local diagnostics; no sudo/admin prompt
 ```
@@ -102,7 +102,7 @@ shellcheck -S warning scripts/*.sh scripts/git-hooks/pre-commit   # if installed
 If you changed app/helper code or packaging, also build and verify the bundle:
 
 ```bash
-scripts/build-app.sh 1.5.2
+scripts/build-app.sh 1.5.3
 codesign --verify --deep --strict dist/MagSleep.app
 ```
 

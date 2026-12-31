@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.3] - 2026-12-31
+
+### Fixed
+
+- Menu bar icon left-click reliability on macOS 27: the status item now uses button target/action with mouse-up handling and presents its menu explicitly instead of relying on `NSStatusItem.menu`.
+
 ## [1.5.2] - 2026-12-31
 
 ### Fixed

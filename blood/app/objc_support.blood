@@ -112,7 +112,8 @@ priv extern service AppKitRaw {
     @objc("systemStatusBar") fn system_status_bar(cls: ObjH) -> ObjH
     @objc("statusItemWithLength:") fn status_item_with_length(obj: ObjH, length: f64) -> ObjH
     @objc("button") fn status_item_button(obj: ObjH) -> Option<ObjH>
-    @objc("setMenu:") fn status_item_set_menu(obj: ObjH, menu: ObjH)
+    @objc("bounds") fn view_bounds(obj: ObjH) -> objc.CgRect
+    @objc("popUpMenuPositioningItem:atLocation:inView:") fn menu_pop_up(obj: ObjH, item: Option<ObjH>, move location: objc.CgPoint, view: ObjH) -> u8
 
     @objc_class("NSAlert") fn nsalert() -> ObjH
     @objc("setMessageText:") fn alert_set_message(obj: ObjH, text: ObjH)
@@ -146,6 +147,8 @@ pub extern service CommandRaw {
 pub extern service ButtonRaw {
     @objc("setImage:") fn button_set_image(obj: ObjH, image: ObjH)
     @objc("setToolTip:") fn button_set_tooltip(obj: ObjH, tip: ObjH)
+    @objc("setAction:") fn button_set_action(obj: ObjH, sel: objc.ObjcSel)
+    @objc("sendActionOn:") fn button_send_action_on(obj: ObjH, mask: u64) -> i64
 }
 
 priv extern service ServiceManagementRaw {

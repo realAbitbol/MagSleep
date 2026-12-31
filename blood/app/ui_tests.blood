@@ -19,7 +19,13 @@ priv extern service UiTestRaw {
 
 @target(os: "macos")
 test "menu item carries title, tag, key, tooltip and visible image" {
-    provide { AppKitRaw, FoundationRaw, objc.Runtime, std.mem.Arena, UiTestRaw } {
+    provide { AppKitRaw, ViewRaw, FoundationRaw, objc.Runtime, std.mem.Arena, UiTestRaw } {
+        let view = ViewRaw.view_init(FoundationRaw.alloc(ViewRaw.nsview()), objc.CgRect.new(10.0, 20.0, 30.0, 40.0))
+        let bounds = AppKitRaw.view_bounds(view)
+        assert bounds.origin.x == 0.0
+        assert bounds.origin.y == 0.0
+        assert bounds.size.width == 30.0
+        assert bounds.size.height == 40.0
         let menu = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsmenu()))
         match add_menu_item(menu, ObjH.zero(), "Check for Updates…", "", MENU_TAG_CHECK_UPDATES, "arrow.triangle.2.circlepath", "Check for a newer version now") {
             .Some(item) => {

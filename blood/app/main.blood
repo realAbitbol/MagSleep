@@ -14,6 +14,8 @@ pub extern service AppCallbacks {
     fn app_should_terminate() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> i64>;
     @c_symbol("ms_menu_action")
     fn menu_action() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
+    @c_symbol("ms_status_item_clicked")
+    fn status_item_clicked() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
     @c_symbol("ms_timer_fired")
     fn timer_fired() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, std.ffi.Ptr<u8>) -> ()>;
     @c_symbol("ms_set_mode_impl")
@@ -598,6 +600,32 @@ pub fn menu_action(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, sender: std.ffi.Pt
     }
 }
 
+@c_fn("ms_status_item_clicked")
+pub fn status_item_clicked(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _sender: std.ffi.Ptr<u8>) {
+    provide { std.Unsafe } {
+    provide {
+        std.mem.Arena,
+        objc.ClassRuntime,
+        AppKitRaw,
+        ButtonRaw,
+        FoundationRaw,
+        objc.Runtime,
+    } {
+        let (_, state) = read_callback_state(this)
+        if state.menu.some() {
+            match AppKitRaw.status_item_button(state.status_item) {
+                .Some(button) => {
+                    let bounds = AppKitRaw.view_bounds(button)
+                    let location = objc.CgPoint.new(bounds.origin.x, bounds.origin.y + bounds.size.height)
+                    let _ = AppKitRaw.menu_pop_up(state.menu, .None, location, button)
+                }
+                .None => {}
+            }
+        }
+    }
+    }
+}
+
 @c_fn("ms_timer_fired")
 pub fn timer_fired(this: std.ffi.Ptr<u8>, _cmd: objc.ObjcSel, _timer: std.ffi.Ptr<u8>) {
     provide { std.Unsafe } {
@@ -894,14 +922,15 @@ fn register_target_class() -> bool needs { objc.Runtime, objc.ClassRuntime, std.
     let _ = add_ctx_ivar(mut builder)
     let r1 = register_method_imp_one_arg(mut builder, "menuAction:", AppCallbacks.menu_action(), "v@:@")
     let r2 = register_method_imp_one_arg(mut builder, "timerFired:", AppCallbacks.timer_fired(), "v@:@")
+    let r_tap = register_method_imp_one_arg(mut builder, "statusItemClicked:", AppCallbacks.status_item_clicked(), "v@:@")
     let r3 = register_method_imp_one_arg(mut builder, "onboardingInstallAction:", AppCallbacks.onboarding_install(), "v@:@")
     let r4 = register_method_imp_one_arg(mut builder, "onboardingCancelAction:", AppCallbacks.onboarding_cancel(), "v@:@")
     let r5 = register_method_imp_one_arg(mut builder, "onboardingModeAction:", AppCallbacks.onboarding_mode(), "v@:@")
     let r6 = register_method_bool_arg(mut builder, "windowShouldClose:", AppCallbacks.window_should_close(), "B@:@")
     let r7 = register_method_imp_one_arg(mut builder, "agentCopyAction:", AppCallbacks.agent_copy(), "v@:@")
     let r8 = register_method_imp_one_arg_optional_sender(mut builder, "agentShowWindow:", AppCallbacks.agent_show_window(), "v@:@")
-    let ok = match (r1, r2, r3, r4, r5, r6, r7, r8) {
-        (.Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_)) => true
+    let ok = match (r1, r2, r_tap, r3, r4, r5, r6, r7, r8) {
+        (.Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_), .Ok(_)) => true
         _ => false
     }
     if !ok {

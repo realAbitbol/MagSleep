@@ -54,7 +54,17 @@ pub fn build_status_ui(mut state: AppContext) -> AppContext needs { AppKitRaw, B
 
     let bar = AppKitRaw.system_status_bar(AppKitRaw.nsstatusbar())
     let item = AppKitRaw.status_item_with_length(bar, -1.0)
-    AppKitRaw.status_item_set_menu(item, menu)
+    match AppKitRaw.status_item_button(item) {
+        .Some(button) => {
+            if target.some() {
+                AppKitRaw.item_set_target(button, target)
+                ButtonRaw.button_set_action(button, selector_or_empty("statusItemClicked:"))
+                // Left/right mouse-up masks: present the menu after the click completes.
+                let _ = ButtonRaw.button_send_action_on(button, 20u64)
+            }
+        }
+        .None => {}
+    }
 
     state.menu = menu
     state.status_item = item
