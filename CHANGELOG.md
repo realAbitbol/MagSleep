@@ -16,6 +16,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 - Migrated package FFI link manifests to 0.0.29 `Ffi.links` syntax.
 - Replaced boolean-flag helper APIs with small state structs and removed unnecessary `Copy` derives from large FFI structs.
 - Reduced optimized build sizes to ~283 KB (app), ~332 KB (helper), and ~4.5 MB (bundle).
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/9e6986f9156c3d17fa1b4232d25bfdddb6e40b2b1e0a6b1619fe2214118386da/detection)
 
 ## [1.5.6] - 2026-12-31
 

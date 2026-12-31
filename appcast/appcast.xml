@@ -3,6 +3,24 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.5.7</title>
+            <pubDate>Thu, 31 Dec 2026 23:49:40 +0000</pubDate>
+            <sparkle:version>20261231233435</sparkle:version>
+            <sparkle:shortVersionString>1.5.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Upgraded the pinned Blood toolchain from 0.0.28 to 0.0.29.
+- Migrated package FFI link manifests to 0.0.29 `Ffi.links` syntax.
+- Replaced boolean-flag helper APIs with small state structs and removed unnecessary `Copy` derives from large FFI structs.
+- Reduced optimized build sizes to ~283 KB (app), ~332 KB (helper), and ~4.5 MB (bundle).
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.7/MagSleep-1.5.7.zip" length="2251205" type="application/octet-stream" sparkle:edSignature="54snDA3leQ1pQ7kUJV3vM3uIgcACVgnQPe6/DKgJxFTC/5nwc9lrZUjcZMmarDYFKLBV1b3a+BeWEikYlUExCA=="/>
+        </item>
+        <item>
             <title>1.5.6</title>
             <pubDate>Thu, 31 Dec 2026 19:56:43 +0000</pubDate>
             <sparkle:version>20261231193346</sparkle:version>
@@ -48,28 +66,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.3/MagSleep-1.5.3.zip" length="2326527" type="application/octet-stream" sparkle:edSignature="dBTdWet5ooFWilTJqtQ9Z8vD5H7K8Dvgmb2vd38prhrUJ/6mDrkAeC28N/HP4fmP+0uiw2ZIyZb7vHizv5gcAQ=="/>
-        </item>
-        <item>
-            <title>1.5.1</title>
-            <pubDate>Thu, 31 Dec 2026 01:39:38 +0000</pubDate>
-            <sparkle:version>20261231003411</sparkle:version>
-            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Changed
-
-- Display sleep detection now polls `CGDisplayIsAsleep` for all online displays, adding external-display and clamshell detection; internal framebuffer brightness and legacy `IODisplayWrangler` paths remain as fallbacks.
-- Sun schedule refresh now runs at the next parsed sunrise/sunset with a 30-minute fallback; the off-main worker blocks on a request pipe instead of polling every second.
-- Disabled the idle agent-signal timer when no signal is active, removing redundant once-per-second `.Off` SMC writes.
-- Removed the unused helper `Clock` capability.
-
-### Fixed
-
-- Sun worker now exits cleanly on request-pipe EOF during daemon shutdown.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.1/MagSleep-1.5.1.zip" length="2326077" type="application/octet-stream" sparkle:edSignature="ON5fTnMcmnDsP5ga74HathgmHGrshdXG8lspogyZb5gCQ0xcfmkLumRx3jhRYTnL7fklX3gWQLj8D5bfbXvkCw=="/>
         </item>
         <item>
             <title>1.3.8</title>
