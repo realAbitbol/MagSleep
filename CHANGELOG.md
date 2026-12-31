@@ -20,6 +20,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 ### Fixed
 
 - Sun worker now exits cleanly on request-pipe EOF during daemon shutdown.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/79ff546d0babd2ade2f081b6bc9cee18e1291eb1d6afc2ec0f8d64793decb548/detection)
 
 ## [1.5.0] - 2026-12-30
 

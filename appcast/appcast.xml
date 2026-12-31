@@ -3,6 +3,28 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.5.1</title>
+            <pubDate>Thu, 31 Dec 2026 01:39:38 +0000</pubDate>
+            <sparkle:version>20261231003411</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Display sleep detection now polls `CGDisplayIsAsleep` for all online displays, adding external-display and clamshell detection; internal framebuffer brightness and legacy `IODisplayWrangler` paths remain as fallbacks.
+- Sun schedule refresh now runs at the next parsed sunrise/sunset with a 30-minute fallback; the off-main worker blocks on a request pipe instead of polling every second.
+- Disabled the idle agent-signal timer when no signal is active, removing redundant once-per-second `.Off` SMC writes.
+- Removed the unused helper `Clock` capability.
+
+### Fixed
+
+- Sun worker now exits cleanly on request-pipe EOF during daemon shutdown.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.1/MagSleep-1.5.1.zip" length="2326077" type="application/octet-stream" sparkle:edSignature="ON5fTnMcmnDsP5ga74HathgmHGrshdXG8lspogyZb5gCQ0xcfmkLumRx3jhRYTnL7fklX3gWQLj8D5bfbXvkCw=="/>
+        </item>
+        <item>
             <title>1.5.0</title>
             <pubDate>Wed, 30 Dec 2026 21:05:42 +0000</pubDate>
             <sparkle:version>20261230205951</sparkle:version>
@@ -37,21 +59,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.9/MagSleep-1.4.9.zip" length="2441035" type="application/octet-stream" sparkle:edSignature="IBzchfZ9dCiHvx1cUIVMK1JNAPsmoNym21wC4n6Tbpkgs4F2OXoaNGdew7M176YyPHk8E1eMAP967h33MFIiAw=="/>
-        </item>
-        <item>
-            <title>1.4.8</title>
-            <pubDate>Tue, 29 Dec 2026 20:24:31 +0000</pubDate>
-            <sparkle:version>20261229173031</sparkle:version>
-            <sparkle:shortVersionString>1.4.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Changed
-
-- Use the distinct `sunset` SF Symbol for Night Schedule in the menu and menu bar, instead of the similar `moon.stars` icon used by Sleep Mode.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.4.8/MagSleep-1.4.8.zip" length="2444636" type="application/octet-stream" sparkle:edSignature="q1rMcVumbXsKZjvMj1L69jKStu9BsNuTViYHEBs3gT7Q5JEeRmZ48JLDkK9xt8dJjAk9aOYnZc579dnZggU4Ag=="/>
         </item>
         <item>
             <title>1.3.8</title>
