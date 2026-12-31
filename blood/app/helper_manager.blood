@@ -126,23 +126,24 @@ pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Cloc
     magsleep.core.probe_default()
 }
 
-pub fn helper_status_details() -> (bool, bool, magsleep.core.OperationMode, Option<bool>) needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
-    let installed = helper_files_present()
-    if !installed {
-        return (false, false, .Sleep, .None)
+pub fn helper_status_details() -> (magsleep.core.HelperStatus, Option<bool>) needs { magsleep.core.PosixSys, std.mem.Arena, FoundationRaw } {
+    if !helper_files_present() {
+        return (magsleep.core.HelperStatus {}, .None)
     }
     let config = read_config()
     let running = magsleep.core.probe_default()
     let current = helper_file_is_current()
-    (true, running, config.mode, current)
+    (
+        magsleep.core.HelperStatus { installed: true, loaded: running, mode: config.mode },
+        current,
+    )
 }
 
-pub fn helper_status_summary() -> (bool, bool, magsleep.core.OperationMode) needs { magsleep.core.PosixSys } {
-    let installed = helper_files_present()
-    if !installed {
-        return (false, false, .Sleep)
+pub fn helper_status_summary() -> magsleep.core.HelperStatus needs { magsleep.core.PosixSys } {
+    if !helper_files_present() {
+        return magsleep.core.HelperStatus {}
     }
     let config = read_config()
     let running = magsleep.core.probe_default()
-    (true, running, config.mode)
+    magsleep.core.HelperStatus { installed: true, loaded: running, mode: config.mode }
 }

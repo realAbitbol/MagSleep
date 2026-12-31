@@ -14,19 +14,39 @@ pub fn failure_message(state: AppContext, fallback: str) -> str needs { Foundati
 }
 
 pub fn show_reconnect_prompt() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
-    confirm_alert(RECONNECT_TITLE, RECONNECT_INFO, "Reconnect", "Later")
+    confirm_alert(ConfirmPrompt {
+        message: RECONNECT_TITLE,
+        info: RECONNECT_INFO,
+        accept: "Reconnect",
+        decline: "Later",
+    })
 }
 
 pub fn show_update_prompt() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
-    confirm_alert(UPDATE_PROMPT_TITLE, UPDATE_PROMPT_INFO, "Update Helper", "Later")
+    confirm_alert(ConfirmPrompt {
+        message: UPDATE_PROMPT_TITLE,
+        info: UPDATE_PROMPT_INFO,
+        accept: "Update Helper",
+        decline: "Later",
+    })
 }
 
 pub fn show_reinstall_prompt() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
-    confirm_alert(REINSTALL_TITLE, REINSTALL_INFO, "Reinstall Helper", "Later")
+    confirm_alert(ConfirmPrompt {
+        message: REINSTALL_TITLE,
+        info: REINSTALL_INFO,
+        accept: "Reinstall Helper",
+        decline: "Later",
+    })
 }
 
 pub fn confirm_uninstall() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
-    confirm_alert(UNINSTALL_TITLE, UNINSTALL_INFO, "Uninstall", "Cancel")
+    confirm_alert(ConfirmPrompt {
+        message: UNINSTALL_TITLE,
+        info: UNINSTALL_INFO,
+        accept: "Uninstall",
+        decline: "Cancel",
+    })
 }
 
 
@@ -136,7 +156,7 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
             state.helper_is_current = false
             state.needs_upgrade = false
             if !was_startup && !was_recovery && !state.is_installing && !state.is_command_pending {
-                return start_background_refresh(mut state, true, false)
+                return start_background_refresh(mut state, RefreshOptions { eval_upgrade: true })
             }
         }
         if was_recovery {
@@ -191,7 +211,7 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
         } else {
             show_error("Failed to set the LED mode: $detail")
         }
-        return start_background_refresh(mut state, false, false)
+        return start_background_refresh(mut state, RefreshOptions {})
     }
     state.is_installing = false
     state.is_uninstalling = false
@@ -226,7 +246,7 @@ pub fn complete_background_operation(mut state: AppContext, result: BackgroundRe
             state = apply_menu_state(mut state)
             return state
         }
-        return start_background_refresh(mut state, true, false)
+        return start_background_refresh(mut state, RefreshOptions { eval_upgrade: true })
     }
     if result.op == 2 {
         if result.cancelled {
@@ -254,7 +274,13 @@ pub fn background_operation_quits(result: BackgroundResult) -> bool {
     (result.op == 1 && result.cancelled) || (result.op == 2 && !result.cancelled && result.script_ok)
 }
 
-pub fn start_background_refresh(mut state: AppContext, eval_upgrade: bool, recovery: bool) -> AppContext needs {
+@derive(Copy)
+pub struct RefreshOptions {
+    pub eval_upgrade: bool = false
+    pub recovery: bool = false
+}
+
+pub fn start_background_refresh(mut state: AppContext, options: RefreshOptions) -> AppContext needs {
     magsleep.core.PosixSys,
     std.mem.Arena,
     BackgroundOps,
@@ -262,9 +288,9 @@ pub fn start_background_refresh(mut state: AppContext, eval_upgrade: bool, recov
     if state.state_addr == 0 || state.is_refreshing || state.is_command_pending || state.is_installing || state.is_uninstalling {
         return state
     }
-    let flags: u32 = if eval_upgrade { 1 } else { 0 }
+    let flags: u32 = if options.eval_upgrade { 1 } else { 0 }
     state.is_refreshing = true
-    state.pending_recovery = recovery
+    state.pending_recovery = options.recovery
     if !BackgroundOps.start(state.state_addr, 3, "", flags) {
         state.is_refreshing = false
         state.pending_recovery = false
@@ -442,9 +468,15 @@ pub fn finish_startup_after_refresh(mut state: AppContext) -> AppContext needs {
         }
     }
     state.last_probe_ms = magsleep.core.now_monotonic_ms()
-    let config_stat = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH)
-    state.last_config_mtime = config_stat.map { move st => st.mtime.sec } ?? 0
-    state.last_config_mtime_nsec = config_stat.map { move st => st.mtime.nsec } ?? 0
+    state.last_config_mtime = 0
+    state.last_config_mtime_nsec = 0
+    match magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH) {
+        .Some(st) => {
+            state.last_config_mtime = st.mtime.sec
+            state.last_config_mtime_nsec = st.mtime.nsec
+        }
+        .None => {}
+    }
     if state.installed && !state.loaded && !state.is_installing {
         state.waiting_for_daemon = true
         state.recovery_started_ms = magsleep.core.now_monotonic_ms()
@@ -542,7 +574,7 @@ pub fn startup_checks(mut state: AppContext) -> AppContext needs {
         return state
     }
     state.pending_startup = true
-    state = start_background_refresh(mut state, true, false)
+    state = start_background_refresh(mut state, RefreshOptions { eval_upgrade: true })
     if !state.pending_startup {
         return state
     }
@@ -582,7 +614,7 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
         if state.is_refreshing {
             return state
         }
-        state = start_background_refresh(mut state, false, true)
+        state = start_background_refresh(mut state, RefreshOptions { recovery: true })
         if state.is_refreshing {
             return state
         }
@@ -599,9 +631,15 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
         return state
     }
     let now = magsleep.core.now_monotonic_ms()
-    let config_stat = magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH)
-    let config_mtime = config_stat.map { move st => st.mtime.sec } ?? 0
-    let config_mtime_nsec = config_stat.map { move st => st.mtime.nsec } ?? 0
+    let config_mtime: i64 = 0
+    let config_mtime_nsec: i64 = 0
+    match magsleep.core.stat_path(magsleep.core.CONFIG_FILE_PATH) {
+        .Some(st) => {
+            config_mtime = st.mtime.sec
+            config_mtime_nsec = st.mtime.nsec
+        }
+        .None => {}
+    }
     let probe_due = state.last_probe_ms == 0 || now - state.last_probe_ms >= 15_000
     let config_changed = config_mtime != state.last_config_mtime || config_mtime_nsec != state.last_config_mtime_nsec
     let helper_changed = helper_fingerprint() != state.helper_fp
@@ -609,7 +647,7 @@ pub fn timer_tick(mut state: AppContext) -> AppContext needs {
         state.last_probe_ms = now
         state.last_config_mtime = config_mtime
         state.last_config_mtime_nsec = config_mtime_nsec
-        state = start_background_refresh(mut state, !state.upgrade_known || helper_changed, false)
+        state = start_background_refresh(mut state, RefreshOptions { eval_upgrade: !state.upgrade_known || helper_changed })
         if !state.is_refreshing {
             state = refresh_state_quiet(mut state)
         }

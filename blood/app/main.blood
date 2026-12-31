@@ -76,11 +76,11 @@ pub fn status_work(ctx_ptr: std.ffi.Ptr<u8>) {
         let job = job_ptr.read()
         let updated = job
         if job.kind == 1 {
-            let (installed, running, mode) = helper_status_summary()
-            updated.installed = installed
-            updated.running = running
-            updated.mode = mode
-            let description = magsleep.core.describe_led_status_with_cable(installed, running, mode, magsafe_connected_now() ?? true)
+            let status = helper_status_summary()
+            updated.installed = status.installed
+            updated.running = status.loaded
+            updated.mode = status.mode
+            let description = magsleep.core.describe_led_status(status, magsafe_connected_now() ?? true)
             updated.set_text(description)
         } else if job.kind == 3 || job.kind == 4 {
             let command = job.command_text()
@@ -90,10 +90,10 @@ pub fn status_work(ctx_ptr: std.ffi.Ptr<u8>) {
                 updated.set_text(if err.len() > 0 { err } else { "The helper rejected the request" })
             }
         } else {
-            let (installed, running, mode, current) = helper_status_details()
-            updated.installed = installed
-            updated.running = running
-            updated.mode = mode
+            let (status, current) = helper_status_details()
+            updated.installed = status.installed
+            updated.running = status.loaded
+            updated.mode = status.mode
             match current {
                 .Some(value) => {
                     updated.current_known = true

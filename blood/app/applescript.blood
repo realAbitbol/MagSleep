@@ -24,12 +24,12 @@ pub fn turn_off_command_text() -> str {
 }
 
 pub fn get_status_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
-    let details = helper_status_summary()
-    let description = magsleep.core.describe_led_status_with_cable(details.0, details.1, details.2, magsafe_connected_now() ?? true)
+    let status = helper_status_summary()
+    let description = magsleep.core.describe_led_status(status, magsafe_connected_now() ?? true)
     nsstring_or_empty(description)
 }
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub struct StatusDetailsRecord {
     pub installed: bool
     pub running: bool
@@ -37,21 +37,17 @@ pub struct StatusDetailsRecord {
     pub helper_up_to_date: Option<bool>
 }
 
-pub fn status_details_record(
-    installed: bool,
-    running: bool,
-    mode: magsleep.core.OperationMode,
-    current: Option<bool>,
-) -> StatusDetailsRecord {
-    let helper_up_to_date: Option<bool> = if installed { current } else { .None }
+pub fn status_details_record(status: magsleep.core.HelperStatus, current: Option<bool>) -> StatusDetailsRecord {
+    let helper_up_to_date: Option<bool> = if status.installed { current } else { .None }
     StatusDetailsRecord {
-        installed: installed,
-        running: running,
-        mode: mode,
+        installed: status.installed,
+        running: status.loaded,
+        mode: status.mode,
         helper_up_to_date: helper_up_to_date,
     }
 }
 
+// Heap-owned status request; `MutPtr.read`/`write` require `Copy`.
 @derive(Copy)
 pub struct StatusJob {
     pub cmd_addr: u64 = 0
@@ -113,13 +109,14 @@ pub fn status_details_object(record: StatusDetailsRecord) -> ObjH needs { Founda
 }
 
 pub fn get_status_details_command() -> ObjH needs { magsleep.core.PosixSys, FoundationRaw, std.mem.Arena } {
-    let (installed, running, mode, current) = helper_status_details()
-    let record = status_details_record(installed, running, mode, current)
+    let (status, current) = helper_status_details()
+    let record = status_details_record(status, current)
     status_details_object(record)
 }
 
 pub fn status_details_from_job(job: StatusJob) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
-    let record = status_details_record(job.installed, job.running, job.mode, current)
+    let status = magsleep.core.HelperStatus { installed: job.installed, loaded: job.running, mode: job.mode }
+    let record = status_details_record(status, current)
     status_details_object(record)
 }

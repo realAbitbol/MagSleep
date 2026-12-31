@@ -21,6 +21,7 @@ pub fn helper_fingerprint() -> HelperFingerprint needs { magsleep.core.PosixSys 
     }
 }
 
+// Heap-owned callback state; `MutPtr.read`/`write` require `Copy`.
 @derive(Copy)
 pub struct BackgroundResult {
     pub state_addr: u64 = 0
@@ -78,6 +79,7 @@ pub fn BackgroundResult.error_text(result: BackgroundResult) -> str {
     }
 }
 
+// Heap-owned app state; `MutPtr.read`/`write` require `Copy`.
 @derive(Copy)
 pub struct AppContext {
     pub status_item: ObjH = ObjH {}

@@ -33,7 +33,6 @@ pub const SO_NOSIGPIPE: i32 = 0x1022
 pub const SOL_SOCKET: i32 = 0xffff
 pub const F_OK: i32 = 0
 
-@derive(Copy)
 @repr(C)
 pub struct SockAddrUn {
     pub sun_len: u8
@@ -49,7 +48,6 @@ pub struct PollFd {
     pub revents: i16
 }
 
-@derive(Copy)
 @repr(C)
 pub struct PollBatch {
     pub items: [PollFd; 64]
@@ -62,7 +60,6 @@ pub struct Timespec {
     pub nsec: i64
 }
 
-@derive(Copy)
 @repr(C)
 pub struct Stat {
     pub dev: i32
@@ -132,7 +129,6 @@ pub struct Tm {
     pub zone: u64
 }
 
-@derive(Copy)
 @repr(C)
 pub struct PathBuffer {
     pub bytes: [u8; 4096]
@@ -141,7 +137,6 @@ pub struct PathBuffer {
 // A NUL-terminated path buffer passed by pointer across the C ABI (C sees the
 // pointer to the first byte of `bytes`). Paths here are fixed system paths or
 // short temp test paths, far below the 1024-byte cap.
-@derive(Copy)
 @repr(C)
 pub struct PathC {
     pub bytes: [u8; 1024]

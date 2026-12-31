@@ -8,6 +8,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.7] - 2027-01-01
+
+### Changed
+
+- Upgraded the pinned Blood toolchain from 0.0.28 to 0.0.29.
+- Migrated package FFI link manifests to 0.0.29 `Ffi.links` syntax.
+- Replaced boolean-flag helper APIs with small state structs and removed unnecessary `Copy` derives from large FFI structs.
+- Reduced optimized build sizes to ~283 KB (app), ~332 KB (helper), and ~4.5 MB (bundle).
+
 ## [1.5.6] - 2026-12-31
 
 ### Changed

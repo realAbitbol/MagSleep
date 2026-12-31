@@ -4,7 +4,7 @@
 
 ```
 MagSleep/
-├── workspace.blood            # Blood workspace manifest (toolchain 0.0.28)
+├── workspace.blood            # Blood workspace manifest (toolchain 0.0.29)
 ├── agent_notifications.txt    # AI agent instructions for MagSleep notifications
 ├── package.lock               # Locked dependency metadata
 ├── blood/
@@ -88,6 +88,6 @@ MagSleep/
 - AppKit/ObjC selectors use custom `ObjH` handles; nullable ObjC returns use `Option<ObjH>`; custom classes register through vendored `objc.ClassBuilder` with `_ctx` u64 ivar pointing to malloc'd `AppContext`.
 - Sparkle is runtime-loaded; no `-framework Sparkle`.
 - Tests are sibling `*_tests.blood` files using `blood test`; current total is 87 (62 core, 15 app, 8 helper, 1 agent, 1 verify-key).
-- `blood-lint.json` intentionally allows `empty_catch_swallow`, `silent_catch`, and `unsafe_text_push_byte` because privilege-boundary best-effort cleanup and byte-oriented protocol builders are pervasive; intentional swallows should be reviewed explicitly in code review.
+- `blood-lint.json` allows `empty_catch_swallow`, `silent_catch`, and `unsafe_text_push_byte` for privilege-boundary best-effort cleanup and byte-oriented protocol builders. It also allows `large_copy_struct`: the only remaining large `Copy` structs are `AppContext`, `BackgroundResult`, and `StatusJob`, which cross C/libdispatch callbacks through `MutPtr.read`/`write` (those APIs require `Copy`). Intentional swallows and callback structs should be reviewed explicitly in code review.
 - Root `install-helper.sh` uses the `/var/run/magsleep-install.lock` directory as its only pre-verification write and removes it on exit; all other privileged writes happen after bundle/pin validation.
 - The release workflow requires protected `v*` tags and protected `master` branch rules (required review for workflows/scripts); these are repository settings, not YAML-enforceable.

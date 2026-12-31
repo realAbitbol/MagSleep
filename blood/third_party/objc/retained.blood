@@ -76,7 +76,7 @@ priv fn end_id<T>(move id: Id<T>) { let Id { raw } = id; let _ = raw }
 
 /// Discharge a linear autoreleased `Id<T>` returned directly from an `@objc` call.
 /// Cannot be called on a view-borrowed `Id<T>` inside `with_id` (requires `move`).
-pub fn end_autoreleased<T>(move id: Id<T>) needs { AutoreleasePool } { end_id<T>(move id) }
+pub fn end_autoreleased<T>(move id: Id<T>) { end_id<T>(move id) }
 
 /// Scoped immutable borrow of `r` as a linear `Id<T>`. Because `Id<T>` is `linear` and lent by
 /// view, `f` cannot copy, move, capture-store, or return `id`, closing UAF past `release` at compile time.

@@ -90,13 +90,16 @@ test "fixed text cache, error buffer and config acknowledgement" {
 }
 
 test "AppleScript status record" {
-    let record = status_details_record(true, true, .AlwaysOff, .Some(false))
+    let record = status_details_record(
+        magsleep.core.HelperStatus { installed: true, loaded: true, mode: .AlwaysOff },
+        .Some(false),
+    )
     assert record.installed
     assert record.running
     assert record.mode == .AlwaysOff
     assert record.helper_up_to_date == .Some(false)
 
-    let absent = status_details_record(false, false, .Sleep, .Some(true))
+    let absent = status_details_record(magsleep.core.HelperStatus {}, .Some(true))
     assert absent.helper_up_to_date.is_none()
 }
 
@@ -146,7 +149,8 @@ test "background result buffers round trip command and status job" {
     job.current_known = true
     job.current = false
     let current: Option<bool> = if job.current_known { .Some(job.current) } else { .None }
-    let record = status_details_record(job.installed, job.running, job.mode, current)
+    let status = magsleep.core.HelperStatus { installed: job.installed, loaded: job.running, mode: job.mode }
+    let record = status_details_record(status, current)
     assert record.helper_up_to_date == .Some(false)
 
     let cmd_job = StatusJob { kind: 3 }

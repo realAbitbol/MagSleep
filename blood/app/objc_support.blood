@@ -341,13 +341,20 @@ pub fn show_alert(message: str, info: str, warning: bool) needs { AppKitRaw, Fou
     FoundationRaw.release_obj(alert)
 }
 
-pub fn confirm_alert(message: str, info: str, accept: str, decline: str) -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+pub struct ConfirmPrompt {
+    pub message: str,
+    pub info: str,
+    pub accept: str,
+    pub decline: str,
+}
+
+pub fn confirm_alert(prompt: ConfirmPrompt) -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
     let alert = FoundationRaw.init(FoundationRaw.alloc(AppKitRaw.nsalert()))
-    AppKitRaw.alert_set_message(alert, nsstring_or_empty(message))
-    AppKitRaw.alert_set_info(alert, nsstring_or_empty(info))
+    AppKitRaw.alert_set_message(alert, nsstring_or_empty(prompt.message))
+    AppKitRaw.alert_set_info(alert, nsstring_or_empty(prompt.info))
     AppKitRaw.alert_set_style(alert, 0)
-    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(accept))
-    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(decline))
+    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(prompt.accept))
+    let _ = AppKitRaw.alert_add_button(alert, nsstring_or_empty(prompt.decline))
     let accepted = AppKitRaw.alert_run_modal(alert) == 1000
     FoundationRaw.release_obj(alert)
     accepted

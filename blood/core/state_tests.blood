@@ -34,7 +34,7 @@ test "daemon LED target precedence" {
     assert awake_state.target(night_cfg, true) == .Off
     assert awake_state.target(night_cfg, false) == .System
     assert awake_state.target(sleep_mode, true) == .System
-    let sleeping_state = DaemonLEDState.new(true, true, .None)
+    let sleeping_state = DaemonLEDState { is_sleeping: true, is_display_asleep: true, last_written_color: .None }
     assert sleeping_state.target(night_cfg, false) == .System
     assert sleeping_state.target(night_cfg, true) == .Off
 }
@@ -49,7 +49,7 @@ test "daemon LED write dedup and reassert" {
     assert state.write_decision(sleep_mode, false).is_none()
     assert state.reassert(sleep_mode, false, .None).write.is_none()
 
-    let off_state = DaemonLEDState.new(false, false, .Some(.Off))
+    let off_state = DaemonLEDState { last_written_color: .Some(.Off) }
     assert off_state.write_decision(always_off, false) == .Some(.Off)
     assert off_state.reassert(always_off, false, .Some(false)).write == .Some(.Off)
 
@@ -58,13 +58,13 @@ test "daemon LED write dedup and reassert" {
     assert failed_state.write_decision(sleep_mode, false) == .Some(.Off)
     assert failed_state.write_decision(sleep_mode, false) == .Some(.Off)
 
-    let return_state = DaemonLEDState.new(true, false, .Some(.Off))
+    let return_state = DaemonLEDState { is_sleeping: true, last_written_color: .Some(.Off) }
     return_state.set_sleeping(false)
     assert return_state.write_decision(sleep_mode, false) == .Some(.System)
     return_state.mark_written(.System)
     assert return_state.write_decision(sleep_mode, false).is_none()
 
-    let dormant = DaemonLEDState.new(false, false, .Some(.Off))
+    let dormant = DaemonLEDState { last_written_color: .Some(.Off) }
     assert dormant.write_decision(always_off, false) == .Some(.Off)
     assert dormant.set_magsafe_connected(false)
     assert !dormant.set_magsafe_connected(false)
@@ -76,27 +76,27 @@ test "daemon LED write dedup and reassert" {
 
 test "daemon watchdog heals stale sleep only on authoritative awake" {
     let sleep_mode = DaemonConfig.new(.Sleep)
-    let stale = DaemonLEDState.new(true, true, .Some(.Off))
+    let stale = DaemonLEDState { is_sleeping: true, is_display_asleep: true, last_written_color: .Some(.Off) }
     let healed = stale.reassert(sleep_mode, false, .Some(true))
     assert healed.cleared_stale_sleep
     assert !stale.is_sleeping
     assert !stale.is_display_asleep
     assert healed.write == .Some(.System)
 
-    let asleep_state = DaemonLEDState.new(true, true, .Some(.Off))
+    let asleep_state = DaemonLEDState { is_sleeping: true, is_display_asleep: true, last_written_color: .Some(.Off) }
     let asleep = asleep_state.reassert(sleep_mode, false, .Some(false))
     assert !asleep.cleared_stale_sleep
     assert asleep_state.is_sleeping
     assert asleep.write == .Some(.Off)
 
-    let unknown_state = DaemonLEDState.new(true, true, .Some(.Off))
+    let unknown_state = DaemonLEDState { is_sleeping: true, is_display_asleep: true, last_written_color: .Some(.Off) }
     let unknown = unknown_state.reassert(sleep_mode, false, .None)
     assert !unknown.cleared_stale_sleep
     assert unknown_state.is_sleeping
     assert unknown_state.is_display_asleep
     assert unknown.write == .Some(.Off)
 
-    let awake_state = DaemonLEDState.new(false, false, .Some(.Off))
+    let awake_state = DaemonLEDState { last_written_color: .Some(.Off) }
     let awake = awake_state.reassert(sleep_mode, false, .Some(true))
     assert !awake.cleared_stale_sleep
     assert awake.write == .Some(.System)
@@ -149,7 +149,7 @@ test "display power state framebuffer decision" {
 
 test "display sleep integrates with daemon LED state" {
     let config = DaemonConfig.new(.Sleep)
-    let state = DaemonLEDState.new(false, false, .Some(.System))
+    let state = DaemonLEDState { last_written_color: .Some(.System) }
     let internal_off = Framebuffer.new(.Some(0), .Some(false))
     let external = Framebuffer.new(.Some(500), .Some(true))
     let internal_on = Framebuffer.new(.Some(10_915_866), .Some(false))
@@ -166,7 +166,7 @@ test "display sleep integrates with daemon LED state" {
     state.mark_written(.System)
     assert state.write_decision(config, false).is_none()
 
-    let state2 = DaemonLEDState.new(false, false, .Some(.System))
+    let state2 = DaemonLEDState { last_written_color: .Some(.System) }
     let off2 = is_display_asleep([internal_off], .Some(false)) ?? false
     state2.set_display_asleep(off2)
     assert state2.is_display_asleep

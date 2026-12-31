@@ -11,7 +11,7 @@ Perfect for a dark bedroom: no green/amber glow from the charger while you sleep
 
 ![Platform](https://img.shields.io/badge/macOS-15%2B-blue)
 ![Arch](https://img.shields.io/badge/Apple%20Silicon-arm64-black)
-![Language](https://img.shields.io/badge/Blood-0.0.28-orange)
+![Language](https://img.shields.io/badge/Blood-0.0.29-orange)
 ![License](https://img.shields.io/badge/personal%20use-welcome-lightgrey)
 
 <!-- VT_BADGE -->
@@ -65,9 +65,9 @@ MagSleep is ad-hoc signed, so macOS may quarantine the downloaded app on first l
 
 ## Why Blood?
 
-MagSleep is written in **Blood 0.0.28**: a native arm64 AppKit executable with direct Objective-C bindings and no Swift sources, SwiftPM dependencies, or Swift runtime linkage. Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
+MagSleep is written in **Blood 0.0.29**: a native arm64 AppKit executable with direct Objective-C bindings and no Swift sources, SwiftPM dependencies, or Swift runtime linkage. Measured against the previous Swift 1.3.8 build on the same Apple Silicon Mac:
 
-- **Smaller app bundle**: about **4.6 MB** vs **5.2 MB** (~11% smaller, Sparkle framework included; the optimized app binary is ~423 KB vs ~571 KB, while the helper is slightly larger at ~372 KB vs ~364 KB)
+- **Smaller app bundle**: about **4.5 MB** vs **5.2 MB** (~13% smaller, Sparkle framework included; the optimized app binary is ~283 KB vs ~571 KB and the helper is ~332 KB vs ~364 KB)
 - **Lower memory**: about **68–74 MB RSS** vs **90–98 MB RSS** (~24–31% less) while idle, with about **17–19 MB physical footprint** (RSS includes shared AppKit/Sparkle/Foundation pages; measured on a 1.5.x build).
 
 ## Support and contributing
@@ -78,7 +78,7 @@ Bug reports, fixes, tests, documentation, AppleScript feedback, and accessibilit
 
 ## For developers
 
-Building requires **Blood 0.0.28** (`$HOME/.blood/bin/blood`) and Clang 16+. Quick start:
+Building requires **Blood 0.0.29** (`$HOME/.blood/bin/blood`) and Clang 16+. Quick start:
 
 ```bash
 make app VERSION=1.5.6    # build dist/MagSleep.app

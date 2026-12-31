@@ -1,6 +1,7 @@
 {
   "allow": [
     "empty_catch_swallow",
+    "large_copy_struct",
     "silent_catch",
     "unsafe_text_push_byte"
   ]

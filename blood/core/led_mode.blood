@@ -8,28 +8,22 @@ pub fn OperationMode.description(mode: OperationMode) -> str {
     }
 }
 
-pub fn describe_led_status_with_cable(
-    is_installed: bool,
-    is_loaded: bool,
-    mode: OperationMode,
-    magsafe_connected: bool,
-) -> str {
-    if !is_installed {
+@derive(Copy, Eq, Show)
+pub struct HelperStatus {
+    pub installed: bool = false
+    pub loaded: bool = false
+    pub mode: OperationMode = .Sleep
+}
+
+pub fn describe_led_status(status: HelperStatus, magsafe_connected: bool) -> str {
+    if !status.installed {
         return "not installed"
     }
-    if !is_loaded {
+    if !status.loaded {
         return "helper not running"
     }
     if !magsafe_connected {
         return "dormant (MagSafe unplugged)"
     }
-    mode.description()
-}
-
-pub fn describe_led_status(
-    is_installed: bool,
-    is_loaded: bool,
-    mode: OperationMode,
-) -> str {
-    describe_led_status_with_cable(is_installed, is_loaded, mode, true)
+    status.mode.description()
 }

@@ -1,13 +1,14 @@
 namespace magsleep.core
 
-pub fn led_target_color(
-    config: DaemonConfig,
-    is_system_sleeping: bool,
-    is_display_asleep: bool,
-    is_night: bool,
-) -> MagSafeColor {
+@derive(Copy, Eq, Show)
+pub struct PowerConditions {
+    pub sleeping: bool = false
+    pub display_asleep: bool = false
+}
+
+pub fn led_target_color(config: DaemonConfig, power: PowerConditions, is_night: bool) -> MagSafeColor {
     match config.mode {
-        .Sleep => if is_system_sleeping || is_display_asleep { .Off } else { .System }
+        .Sleep => if power.sleeping || power.display_asleep { .Off } else { .System }
         .NightSchedule => if is_night { .Off } else { .System }
         .AlwaysOff => .Off,
     }
@@ -19,19 +20,6 @@ pub struct DaemonLEDState {
     pub is_display_asleep: bool = false
     pub last_written_color: Option<MagSafeColor> = .None
     pub magsafe_connected: bool = true
-}
-
-pub fn DaemonLEDState.new(
-    is_sleeping: bool,
-    is_display_asleep: bool,
-    last_written_color: Option<MagSafeColor>,
-) -> DaemonLEDState {
-    DaemonLEDState {
-        is_sleeping: is_sleeping,
-        is_display_asleep: is_display_asleep,
-        last_written_color: last_written_color,
-        magsafe_connected: true,
-    }
 }
 
 pub fn DaemonLEDState.default() -> DaemonLEDState {
@@ -62,7 +50,14 @@ pub fn DaemonLEDState.set_magsafe_connected(mut state: DaemonLEDState, connected
 }
 
 pub fn DaemonLEDState.target(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> MagSafeColor {
-    led_target_color(config, state.is_sleeping, state.is_display_asleep, is_night)
+    led_target_color(
+        config,
+        PowerConditions {
+            sleeping: state.is_sleeping,
+            display_asleep: state.is_display_asleep,
+        },
+        is_night,
+    )
 }
 
 pub fn DaemonLEDState.write_decision(state: DaemonLEDState, config: DaemonConfig, is_night: bool) -> Option<MagSafeColor> {
