@@ -8,7 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
-## [1.5.4] - 2026-12-31
+## [1.5.5] - 2026-12-31
 
 ### Changed
 
