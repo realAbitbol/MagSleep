@@ -3,6 +3,38 @@
     <channel>
         <title>MagSleep</title>
         <item>
+            <title>1.5.6</title>
+            <pubDate>Thu, 31 Dec 2026 19:56:43 +0000</pubDate>
+            <sparkle:version>20261231193346</sparkle:version>
+            <sparkle:shortVersionString>1.5.6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Changed
+
+- Removed the first-run onboarding window. A fresh launch defaults to **Sleep Mode** and prompts once to install the helper; cancelling the install or helper update quits MagSleep.
+- Release CI now runs `scan` and `repair-tools` on `ubuntu-latest`, while macOS jobs use `macos-latest`; `fetch-sparkle.sh` and `virustotal-scan.sh` are portable to Linux.
+- VirusTotal polling now has a 300-second wall-clock deadline and bounded retries so a slow scan cannot block publishing indefinitely.
+- Release builds now use `macos-latest` instead of `xcode-27`.
+- Uninstall now removes `/Applications/MagSleep.app`, the root-owned `/var/run/magsleep-install.lock`, and user preferences, caches, logs, HTTP storage, and saved state after the app exits; the app no longer attempts preferences cleanup before termination.
+- Uninstall cleanup runs from the bundled user-level cleanup script after the app returns, and Launch at Login is disabled before cleanup.
+- Helper install/uninstall locking now uses an atomic directory lock with stale-lock recovery.
+- Release CI now runs `blood check`/`blood lint`, and the release gate includes `blood/tools/verify-key` in sensitive-path checks.
+
+### Fixed
+
+- Fixed Linux `scan` checksum calculation by using `sha256sum` with a `shasum` fallback.
+- Fixed release workflow reliability after the `v1.5.5` scan job lost runner communication.
+- Uninstall cleanup now deletes `com.magsleep.MagSleep` defaults as the logged-in user and handles a trailing slash in the resources path.
+- Refused admin authorization during install or update now exits cleanly instead of leaving a half-configured app running.
+- Removed dead app/core helpers, unused ObjC selectors, no-op branches, and obsolete onboarding state after the onboarding removal.
+- Removed obsolete SwiftPM Dependabot configuration and refreshed structure and ADR documentation.
+- Updated documentation for the onboarding removal, uninstall cleanup, and current test counts.
+
+]]></description>
+            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.6/MagSleep-1.5.6.zip" length="2331239" type="application/octet-stream" sparkle:edSignature="E4PqoyX9EYKUa0lKitezHpUtb0aIiRy2rdGbS6qx/OqYdJtbMjbzmYKRVtM/VwwKu367Swuxt2QWAoNKfrPRAA=="/>
+        </item>
+        <item>
             <title>1.5.3</title>
             <pubDate>Thu, 31 Dec 2026 04:56:10 +0000</pubDate>
             <sparkle:version>20261231045101</sparkle:version>
@@ -38,27 +70,6 @@
 
 ]]></description>
             <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.1/MagSleep-1.5.1.zip" length="2326077" type="application/octet-stream" sparkle:edSignature="ON5fTnMcmnDsP5ga74HathgmHGrshdXG8lspogyZb5gCQ0xcfmkLumRx3jhRYTnL7fklX3gWQLj8D5bfbXvkCw=="/>
-        </item>
-        <item>
-            <title>1.5.0</title>
-            <pubDate>Wed, 30 Dec 2026 21:05:42 +0000</pubDate>
-            <sparkle:version>20261230205951</sparkle:version>
-            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[
-### Added
-
-- **Agent notifications**: AI agents can signal through the MagSafe LED with `magsleep-agent needs-input` (amber blink, auto-clears after 5 minutes or on `clear`), `done` (green blink for 5 seconds), and `clear`. An unexpired waiting `needs-input` resumes after a `done` overlay expires; a new `needs-input` cancels `done`; `clear` clears both. Signals override the active mode while present and are ignored when MagSleep is suspended by Quit.
-- **Set agent notifications** menu item: opens a small window with a copy-paste instruction prompt and a **Copy** button; clicking Copy places the instructions on the pasteboard and closes the window.
-- `agent_notifications.txt` and `Documentation/AGENT_SIGNALS.md` with the universal CLI contract and researched, concrete setup for omp, OpenCode, Hermes, Claude Code, Codex, Cursor, GitHub Copilot CLI, Gemini CLI, Windsurf, Cline, Roo, Continue, Zed, and Aider. `build-app.sh` bundles `magsleep-agent` and `agent_notifications.txt` inside MagSleep.app.
-
-### Changed
-
-- Build app, helper, and tool binaries with `--release --opt=z --lto=full` locally and in CI, reducing the app binary to ~423 KB and helper to ~372 KB while preserving short build times.
-
-]]></description>
-            <enclosure url="https://github.com/realAbitbol/MagSleep/releases/download/v1.5.0/MagSleep-1.5.0.zip" length="2326046" type="application/octet-stream" sparkle:edSignature="RVvj92au1XHLwnnK2/u5kRKlGoVhVQ097NcGvNmLaLfRckVhTOQOEVMPqFR+usCDdmxDm2Qw/ZOz2Q7OnaXzCA=="/>
         </item>
         <item>
             <title>1.3.8</title>

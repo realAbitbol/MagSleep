@@ -30,6 +30,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 - Removed dead app/core helpers, unused ObjC selectors, no-op branches, and obsolete onboarding state after the onboarding removal.
 - Removed obsolete SwiftPM Dependabot configuration and refreshed structure and ADR documentation.
 - Updated documentation for the onboarding removal, uninstall cleanup, and current test counts.
+- VirusTotal scan of the DMG: [submitted — results pending](https://www.virustotal.com/gui/file/7959f773125d5fdf300e855017a81baf0d333f3201bbd8cb753b4f64ffc40215/detection)
 
 ## [1.5.3] - 2026-12-31
 
