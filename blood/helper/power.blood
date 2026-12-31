@@ -526,7 +526,9 @@ priv fn handle_socket_request(mut d: Daemon, incoming: magsleep.core.IncomingReq
         d.server.respond_and_close(fd, response)
         return
     }
-    log_info("processing request")
+    if request.cmd != magsleep.core.CMD_PING {
+        log_info("processing request")
+    }
     let outcome = magsleep.core.handle_command(request, true, d.config)
     let response = outcome.response
     if magsleep.core.is_agent_signal_command(request.cmd) {
@@ -739,11 +741,6 @@ pub fn run_daemon() -> u8 needs {
     }
 
     let server = magsleep.core.SocketServer.new_default(magsleep.core.SOCKET_PATH.clone())
-    if server.start() {
-        log_info("socket server started")
-    } else {
-        log_error("failed to start socket server; will retry")
-    }
     let display_port: u64 = 0
     let display_notifier: u32 = 0
     let root_port: u32 = 0
@@ -850,6 +847,11 @@ pub fn run_daemon() -> u8 needs {
                 sun_worker(move slot_r, sun_read_fd)
             }
             apply_mode(mut mut_d)
+            if mut_d.server.start() {
+                log_info("socket server started")
+            } else {
+                log_error("failed to start socket server; will retry")
+            }
             let seen_generation: u64 = 0
             let next_display = magsleep.core.now_monotonic_ms() + 1000
             let next_cable = magsleep.core.now_monotonic_ms() + 1000

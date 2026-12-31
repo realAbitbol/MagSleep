@@ -100,6 +100,14 @@ test "socket command handler outcomes" {
         .None => assert false,
     }
 
+    let ping = handle_command(SocketRequest { id: "p1", cmd: CMD_PING }, true, DaemonConfig.new(.NightSchedule))
+    assert ping.response.ok
+    assert ping.new_config.is_none()
+    match ping.response.config {
+        .Some(c) => assert c.mode == .NightSchedule
+        .None => assert false,
+    }
+
     let suspended = handle_command(SocketRequest { id: "d1", cmd: CMD_SUSPEND }, true, DaemonConfig.new(.NightSchedule))
     assert suspended.response.ok
     assert suspended.new_config.is_none()

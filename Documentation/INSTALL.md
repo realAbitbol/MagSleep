@@ -14,7 +14,7 @@ When you first try to open a downloaded MagSleep, macOS may show one of these di
 
 - *"MagSleep cannot be opened because the developer cannot be verified."*
 - *"MagSleep cannot be opened because it is not from an identified developer."*
-- *"MagSleep-1.5.1.dmg cannot be opened because it was not downloaded from the App Store."*
+- *"MagSleep-1.5.2.dmg cannot be opened because it was not downloaded from the App Store."*
 
 Try these in order — stop as soon as one works:
 
@@ -33,7 +33,7 @@ Try these in order — stop as soon as one works:
 If the error happens while opening the DMG, unblock the DMG file first, then open it again:
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.5.1.dmg
+xattr -d com.apple.quarantine ~/Downloads/MagSleep-1.5.2.dmg
 ```
 
 **Method D — remove the quarantine flag (most reliable)**

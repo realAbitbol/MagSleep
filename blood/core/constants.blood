@@ -10,6 +10,7 @@ pub const SOCKET_PATH: str = "/var/run/magsleep.sock"
 pub const MAX_MESSAGE_BYTES: u64 = 4096
 pub const HELPER_VERSION_FILE_PATH: str = "/Library/Preferences/MagSleep/helper-version.txt"
 
+pub const CMD_PING: str = "ping"
 pub const CMD_MODE_SLEEP: str = "mode:sleep"
 pub const CMD_MODE_NIGHT_SCHEDULE: str = "mode:nightSchedule"
 pub const CMD_MODE_ALWAYS_OFF: str = "mode:alwaysOff"

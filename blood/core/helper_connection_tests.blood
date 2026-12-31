@@ -114,6 +114,7 @@ test "helper connection success and error responses" {
                 hct_run_server_local(path, move stop_replica, hct_respond_success, 3000)
             }
             assert hct_wait_socket(path, 1000)
+            assert probe_ready(path, 1000, 1000)
             let result = hct_send(CMD_MODE_SLEEP, path, 1000, 1000)
             std.sync.Shared.with(stop, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()
@@ -141,6 +142,7 @@ test "helper connection success and error responses" {
                 hct_run_server_local(path2, move stop_replica, hct_respond_unknown, 3000)
             }
             assert hct_wait_socket(path2, 1000)
+            assert probe_ready(path2, 1000, 1000)
             let result = hct_send("bogus-command", path2, 1000, 1000)
             std.sync.Shared.with(stop2, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()
@@ -164,6 +166,7 @@ test "helper connection connect failure, timeout and oversized response" {
     provide { PosixSys, std.tasks.PoolTasks } {
         let missing = "/tmp/mgs-hc-${generate_request_id()}.sock"
         assert !probe(missing, 100)
+        assert !probe_ready(missing, 100, 100)
         match hct_send(CMD_MODE_SLEEP, missing, 100, 100) {
             .Err(.ConnectFailed) => {}
             _ => assert false,
@@ -177,6 +180,7 @@ test "helper connection connect failure, timeout and oversized response" {
                 hct_run_server_local(path, move stop_replica, hct_respond_sleep, 3000)
             }
             assert hct_wait_socket(path, 1000)
+            assert !probe_ready(path, 500, 100)
             let result = hct_send(CMD_MODE_SLEEP, path, 500, 100)
             std.sync.Shared.with(stop, |flag| flag.store(true, std.sync.Ordering.Relaxed))
             let _ = task.join()

@@ -1,18 +1,32 @@
 namespace magsleep.app
 
 
-pub fn send_command_with_config(command: str) -> (bool, str, Option<magsleep.core.DaemonConfig>) needs { magsleep.core.PosixSys } {
-    try {
-        let response = magsleep.core.send(command)?
-        if response.ok {
-            (true, "", response.config)
-        } else {
-            let err = match response.error { .Some(e) => e, .None => "" }
-            (false, err, .None)
+pub fn send_command_with_config(command: str) -> (bool, str, Option<magsleep.core.DaemonConfig>) needs { magsleep.core.PosixSys, std.sys.Clock } {
+    let attempts: u64 = 3
+    for attempt in 0..attempts {
+        let result: (bool, str, Option<magsleep.core.DaemonConfig>) = try {
+            let response = magsleep.core.send(command)?
+            if response.ok {
+                (true, "", response.config)
+            } else {
+                let err = match response.error { .Some(e) => e, .None => "" }
+                (false, err, .None)
+            }
+        } catch {
+            e => (false, magsleep.core.ConnectionError.description(e), .None)
         }
-    } catch {
-        e => (false, magsleep.core.ConnectionError.description(e), .None)
+        match result {
+            (true, _, _) => return result,
+            (false, err, _) => {
+                let transient = err == "The MagSleep helper did not respond in time"
+                if !transient || attempt + 1 >= attempts {
+                    return result
+                }
+            },
+        }
+        std.time.sleep(std.time.millis(500))
     }
+    (false, "The MagSleep helper did not respond in time", .None)
 }
 
 pub fn send_suspend_fast() -> bool needs { magsleep.core.PosixSys } {

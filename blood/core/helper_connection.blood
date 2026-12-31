@@ -22,7 +22,7 @@ pub fn ConnectionError.description(err: ConnectionError) -> str {
 }
 
 pub const CONNECT_TIMEOUT_MS: i32 = 1000
-pub const RESPONSE_TIMEOUT_MS: i32 = 2000
+pub const RESPONSE_TIMEOUT_MS: i32 = 4000
 
 priv fn connect_socket(path: str, connect_timeout_ms: i32) -> Result<i32, ConnectionError> needs { PosixSys } {
     let fd = socket_unix()
@@ -137,6 +137,18 @@ pub fn probe(socket_path: str, connect_timeout_ms: i32) -> bool needs { PosixSys
     }
 }
 
+// Readiness probe: requires a real response, so a socket that is merely
+// listening (or a helper still initializing) is not reported as ready.
+pub fn probe_ready(socket_path: str, connect_timeout_ms: i32, response_timeout_ms: i32) -> bool needs { PosixSys } {
+    let response = try {
+        send_with_timeouts(CMD_PING, socket_path, connect_timeout_ms, response_timeout_ms)?
+    } catch {
+        _ => return false
+    }
+    let _ = response
+    true
+}
+
 pub fn probe_default() -> bool needs { PosixSys } {
-    probe(SOCKET_PATH, CONNECT_TIMEOUT_MS)
+    probe_ready(SOCKET_PATH, CONNECT_TIMEOUT_MS, RESPONSE_TIMEOUT_MS)
 }

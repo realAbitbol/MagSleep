@@ -8,6 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.2] - 2026-12-31
+
+### Fixed
+
+- Avoid boot-time "The MagSleep helper did not respond in time" alerts: the helper now starts its socket only after initialization and readiness probes require a `ping` response.
+- Increased the response timeout to 4 seconds and added bounded retries for transient helper response timeouts.
+
 ## [1.5.1] - 2026-12-31
 
 ### Changed
