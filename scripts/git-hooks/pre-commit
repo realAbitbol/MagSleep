@@ -5,7 +5,7 @@
 #   - blood check
 #   - blood lint
 #   - blood test
-#   - arm64 release builds of the app and helper
+#   - arm64 release builds of the app, helper, and agent CLI
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -29,7 +29,7 @@ echo "==> shell and plist syntax"
 bash -n scripts/*.sh scripts/git-hooks/pre-commit
 plutil -lint packaging/Info.plist packaging/com.magsleep.helper.plist
 
-echo "==> build app and helper"
+echo "==> build app, helper, and agent"
 mkdir -p .build/pre-commit
 blood build magsleep.app.main --target macos-arm64 --release --opt=z --lto=full -o .build/pre-commit/MagSleep
 blood build magsleep.helper.main --target macos-arm64 --release --opt=z --lto=full -o .build/pre-commit/magsleep-helper

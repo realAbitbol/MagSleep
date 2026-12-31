@@ -72,10 +72,11 @@ fi
 # DMG filenames (MagSleep-1.0.x.dmg) and the Makefile default. Version-agnostic
 # patterns so 2.x / 3.x bumps keep working (a "1\." prefix would silently
 # no-op past the next major).
-for doc in README.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md; do
+for doc in README.md CONTRIBUTING.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md; do
     [ -f "$doc" ] || continue
     sed -i '' -E \
         -e "s/VERSION=[0-9]+\.[0-9]+\.[0-9]+/VERSION=$VERSION/g" \
+        -e "s/(scripts\/build-app\.sh )[0-9]+\.[0-9]+\.[0-9]+/\1$VERSION/g" \
         -e "s/MagSleep-[0-9]+\.[0-9]+\.[0-9]+\.dmg/MagSleep-$VERSION.dmg/g" \
         "$doc"
 done
@@ -84,7 +85,7 @@ sed -i '' -E "s/^VERSION \?= .*/VERSION ?= $VERSION/" Makefile
 # Commit + tag + push. --no-verify: the commit only touches docs/config (no
 # runtime code), and the release is gated by CI's `blood test` anyway — a stale-tool
 # failure in the pre-commit hook must not block the release.
-git add README.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md CHANGELOG.md Makefile
+git add README.md CONTRIBUTING.md Documentation/INSTALL.md Documentation/DEVELOPMENT.md CHANGELOG.md Makefile
 if git diff --cached --quiet; then
     echo "error: version references already at $VERSION — nothing to commit" >&2
     exit 1

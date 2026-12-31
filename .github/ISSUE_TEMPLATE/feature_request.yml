@@ -24,7 +24,7 @@ body:
         - LED modes and behavior
         - Sleep / wake / display detection
         - Night Schedule
-        - Menu or onboarding UI
+        - Menu UI
         - Accessibility
         - AppleScript or automation
         - Installation, updates, or helper lifecycle

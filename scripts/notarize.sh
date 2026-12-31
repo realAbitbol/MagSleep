@@ -55,10 +55,11 @@ echo "Signing with Developer ID: $CERT_NAME"
 # Preserve the helper's bundle identifier so its cdhash stays stable across the
 # bundle-level sign below.
 codesign --force --options runtime --sign "$CERT_NAME" -i com.magsleep.helper "$APP/Contents/Resources/magsleep-helper"
+codesign --force --options runtime --sign "$CERT_NAME" -i com.magsleep.agent "$APP/Contents/Resources/magsleep-agent"
 # Re-pin the helper's cdhash after Developer ID signing, before the bundle-level
 # sign seals Resources: install-helper.sh verifies the installed helper
 # against this pin, and the ad-hoc pin from build-app.sh no longer matches.
-HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
+HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]' || true)"
 if ! [[ "$HELPER_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
     echo "error: could not determine the notarized helper's cdhash (got '${HELPER_CDHASH}')" >&2
     exit 1
@@ -67,7 +68,7 @@ printf '%s' "$HELPER_CDHASH" > "$APP/Contents/Resources/helper-cdhash.txt"
 sign_sparkle_framework "$APP/Contents/Frameworks/Sparkle.framework" --sign "$CERT_NAME" --options runtime
 codesign --force --options runtime --sign "$CERT_NAME" "$APP"
 # The bundle sign must not change the helper (same identifier => same hash).
-FINAL_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
+FINAL_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]' || true)"
 if [ "$FINAL_CDHASH" != "$HELPER_CDHASH" ]; then
     echo "error: helper cdhash changed after bundle signing (helper-cdhash.txt pins $HELPER_CDHASH, signed helper is ${FINAL_CDHASH:-unknown})" >&2
     exit 1

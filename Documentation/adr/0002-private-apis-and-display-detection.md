@@ -13,17 +13,21 @@ interfaces macOS does not document or expose through supported app APIs:
   Values observed: `0` = macOS control, `1` = off, `3` = green, `4` = amber. Writes require root, so
   they live in a privileged LaunchDaemon, not the user app.
 - **System sleep/wake:** supported `IORegisterForSystemPower` notifications (including
-  `kIOMessageCanSystemSleep` → `IOAllowPowerChange`). Power-source changes have no IOPS callback in
-  the Blood helper; the 3-second re-assert watchdog converges charger plug/unplug and sleep/wake
-  transitions instead.
+  `kIOMessageCanSystemSleep` → `IOAllowPowerChange`). IOPS power-source notifications did not fire
+  for MagSafe unplug/replug while another AC source (Studio Display) was connected, so the helper
+  polls MagSafe `ConnectionActive` every second and enters a dormant state while unplugged; the
+  3-second re-assert watchdog covers other missed display/power transitions.
 - **Night schedule:** `corebrightnessdiag sunschedule` (undocumented diagnostic tool, located under
   `/usr/libexec/` on newer macOS or `/usr/bin/` older) gives sunset/sunrise. When absent, unparseable,
   or timed out, the daemon falls back to a local 20:00–07:00 window.
-- **Display sleep:** the app's daemon has no GUI session, so NSWorkspace/CGDisplay callbacks are
-  unavailable; the previously used `IODisplayWrangler` IOKit interest notifications
+- **Display sleep:** the app's daemon has no GUI session, so NSWorkspace display callbacks are
+  unavailable; `CGDisplayIsAsleep` polling was verified from a root LaunchDaemon to detect display
+  sleep for all online displays, including external displays in clamshell. The previously used
+  `IODisplayWrangler` IOKit interest notifications
   (`kIOMessageDeviceWillPowerOff`/`kIOMessageDeviceHasPoweredOn`) were verified on macOS 27.3.1 to
-  never deliver display-power messages (the handler did not fire, so display sleep left the LED on).
-  Other probed avenues (`IODisplayWrangler` dynamic-store keys, powerd/SkyLight) were dead ends.
+  never deliver display-power messages, and `CGDisplayRegisterReconfigurationCallback` plus external
+  `IOMobileFramebufferShim` interests emitted no display-sleep events. Other probed avenues
+  (`IODisplayWrangler` dynamic-store keys, powerd/SkyLight) were dead ends.
 - **Live power state:** `State:/IOKit/PowerManagement/CurrentSystemPower` in the dynamic store does
   not exist on current macOS. `IOPMrootDomain`'s `IOPowerManagement` registry dictionary
   (`CurrentPowerState` vs `MaxPowerState`) is the source `pmset -g systemstate` uses and is readable
@@ -48,18 +52,20 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
 1. **MagSafe LED:** continue writing `ACLC` via the root helper's `MagSafeLED` API. `0` is always
    restored before exit/uninstall; failed writes drop and retry the persistent SMC connection.
 2. **Sleep/wake:** use `IORegisterForSystemPower` for system sleep/wake and seed the sleep flag once
-   at startup from the `sleepimage` heuristic. The 3-second re-assert watchdog handles charger
-   plug/unplug and other missed transitions (no IOPS notification source is used).
+   at startup from the `sleepimage` heuristic. The 3-second re-assert watchdog handles other missed
+   transitions; the 1-second MagSafe poll and dormant state handle charger plug/unplug (IOPS is not
+   used). Power-notification registration failure degrades to display polling and socket control
+   rather than aborting the daemon.
 3. **Watchdog live state:** while it believes the system is asleep, the 3s re-assert timer reads
    `IOPMrootDomain`'s `IOPowerManagement` (`CurrentPowerState == MaxPowerState` = awake; lower =
    asleep/not fully awake; missing/invalid = unknown). A positive awake result clears a stale sleep
-   flag (and display-asleep flag) via `DaemonLEDState.healStaleSleep`; unknown never produces a false
-   awake. `SystemPowerState.isAwake(fromPowerManagement:)` holds the pure mapping.
+   flag (and display-asleep flag) via `DaemonLEDState.heal_stale_sleep`; unknown never produces a false
+   awake. `system_is_awake` holds the pure mapping.
 4. **Display-off detection (primary):** poll `CGDisplayIsAsleep` for all online displays every
    second; all asleep means display sleep, including external displays and clamshell. If
    `CGDisplayIsAsleep` is unavailable, enumerate `IOMobileFramebuffer` services. If an
    internal panel (`external != true`) exposes `IOMFBBrightnessLevel`, poll every 1 second and let
-   `DisplayPowerState.isDisplayAsleep(framebuffers:clamshellState:)` decide:
+   `is_display_asleep(framebuffers, clamshell_state)` decide:
    - any internal brightness `> 0` → displays awake (`false`);
    - all internal brightness `0` → displays asleep (`true`);
    - clamshell (`AppleClamshellState == true`) **and** an external framebuffer exists → unknown
@@ -75,16 +81,17 @@ parsing/decisions in pure, unit-tested Core types, and degrade gracefully when t
    `IODisplayWrangler` interest notifications (`deviceWillPowerOff` /
    `deviceHasPoweredOn`) so systems exposing only that path retain prior behavior.
 6. **Sun schedule:** fetch `corebrightnessdiag sunschedule` from `/usr/libexec` or `/usr/bin`
-   through `BoundedProcess` (10s timeout), trying each candidate until one parses; refresh at the
+   through `BoundedProcess` (4s timeout), trying each candidate until one parses; refresh at the
    next parsed sunrise/sunset, with a 30-minute fallback when transition times are unavailable;
    trigger an immediate refresh on system wake, invalidate schedules whose date is stale, and fall
    back to a local 20:00–07:00 night window on absence/parse failure/timeout. The worker blocks on
-   a request pipe instead of polling; the 3s re-assert timer converges across the night boundary.
+   a request pipe instead of polling; failures retain the last good schedule (or use the fallback
+   window when none was loaded).
 7. **Diagnostics:** expose a read-only `magsleep-helper --status` JSON snapshot and `make doctor`
    (`scripts/doctor.sh`, no sudo) so support can inspect installed/bundled helper hashes/revisions,
-   socket/launchd state, config, xattrs, and codesign without privileged writes. App operation
-   failures are appended to `~/Library/Logs/MagSleep/app.log`; helper stderr is launchd's
-   `/Library/Logs/MagSleep/helper.log`.
+   socket/launchd state, config, xattrs, and codesign without privileged writes. Helper operations,
+   mode-request failures, Launch at Login changes, and Sparkle load/start failures are appended to
+   `~/Library/Logs/MagSleep/app.log`; helper stderr is launchd's `/Library/Logs/MagSleep/helper.log`.
 
 ## Privacy and security posture
 

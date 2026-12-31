@@ -17,7 +17,7 @@ app; Gatekeeper and AMFI apply the untrusted-developer policy to downloads.
 Updates are delivered in place by Sparkle. The update feed (`appcast/appcast.xml`, served from
 GitHub raw) is signed with an EdDSA private key whose public key (`SUPublicEDKey`) is embedded in
 `packaging/Info.plist`; CI holds the private key as `SPARKLE_EDDSA_KEY` and verifies that it derives
-the embedded public key before signing (the Blood `magsleep.verify_key` tool (`blood/tools/verify-key`)). This is the app's
+the embedded public key before signing (`scripts/verify-sparkle-key.py` in CI; the Blood `magsleep.verify_key` tool in `blood/tools/verify-key` is used where Blood is available). This is the app's
 update-trust anchor, independent of code signing.
 
 ## Decision

@@ -15,4 +15,26 @@ test "privileged script cancellation is detected" {
     assert is_cancellation("execution error: User canceled. (-128)")
     assert is_cancellation("execution error: User cancelled. (-128)")
     assert !is_cancellation("refusing to install: tampered app")
+    assert !is_cancellation("failed to read /tmp/foo-128")
+}
+
+test "background uninstall and cancelled install request quit" {
+    let install_cancel = BackgroundResult { op: 1 }
+    install_cancel.cancelled = true
+    assert background_operation_quits(install_cancel)
+    let install_success = BackgroundResult { op: 1, script_ok: true, connection_ok: true }
+    assert !background_operation_quits(install_success)
+    let uninstall_success = BackgroundResult { op: 2, script_ok: true }
+    assert background_operation_quits(uninstall_success)
+    let uninstall_cancel = BackgroundResult { op: 2 }
+    uninstall_cancel.cancelled = true
+    assert !background_operation_quits(uninstall_cancel)
+}
+
+@target(os: "macos")
+test "SMAppService nullable error pointer does not trap" {
+    provide { ServiceManagementRaw } {
+        let _ = set_launch_at_login(false)
+        assert !launch_at_login_enabled()
+    }
 }

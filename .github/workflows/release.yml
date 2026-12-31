@@ -17,9 +17,9 @@
 #     force-push; only maintainers can create release tags.
 #   - Secret-bearing jobs (scan, sign, repair-sign) use the `release`
 #     environment with required reviewer realAbitbol; preflight has no secrets.
-#   - The gate trusts master's copy of `.github/workflows/`, `scripts/`, and
-#     `packaging/`, and verifies tag ancestry/sensitive-path equality before
-#     any secret-bearing job runs.
+#   - The gate trusts master's copy of `.github/workflows/`, `scripts/`,
+#     `packaging/`, and `blood/tools/verify-key`, and verifies tag ancestry/
+#     sensitive-path equality before any secret-bearing job runs.
 #
 # Job layout (least privilege; no secret or write-scoped token ever reaches
 # build/test code):
@@ -102,9 +102,10 @@ jobs:
               .github/workflows/release.yml \
               .github/workflows/codeql.yml \
               scripts \
-              packaging; then
+              packaging \
+              blood/tools/verify-key; then
             echo "error: release-sensitive paths at the tag differ from origin/master" >&2
-            git diff --stat HEAD origin/master -- .github/workflows/release.yml .github/workflows/codeql.yml scripts packaging >&2 || true
+            git diff --stat HEAD origin/master -- .github/workflows/release.yml .github/workflows/codeql.yml scripts packaging blood/tools/verify-key >&2 || true
             exit 1
           fi
           echo "tag $(git rev-parse --short HEAD) is on master and sensitive paths match origin/master"
@@ -308,6 +309,12 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood --version
+
+      - name: Run Blood checks
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood check
+          blood lint
 
       # Mirrors `make release`: nothing is published unless tests pass.
       - name: Run tests

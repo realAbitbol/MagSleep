@@ -73,20 +73,20 @@ test "day night schedule boundaries and fallback window" {
         let sunset = parse_utc_datetime_epoch("2026-08-07 20:00:00 +0000") ?? 0
         let before_sunrise = parse_utc_datetime_epoch("2026-08-07 03:59:00 +0000") ?? 0
         let after_sunset = parse_utc_datetime_epoch("2026-08-07 20:01:00 +0000") ?? 0
-        assert DayNight.is_night(midnight, .Some(schedule), .None)
-        assert !DayNight.is_night(noon, .Some(schedule), .None)
-        assert !DayNight.is_night(sunrise, .Some(schedule), .None)
-        assert DayNight.is_night(sunset, .Some(schedule), .None)
-        assert DayNight.is_night(before_sunrise, .Some(schedule), .None)
-        assert DayNight.is_night(after_sunset, .Some(schedule), .None)
+        assert is_night(midnight, .Some(schedule), .None)
+        assert !is_night(noon, .Some(schedule), .None)
+        assert !is_night(sunrise, .Some(schedule), .None)
+        assert is_night(sunset, .Some(schedule), .None)
+        assert is_night(before_sunrise, .Some(schedule), .None)
+        assert is_night(after_sunset, .Some(schedule), .None)
 
         let now = now_epoch_seconds()
-        assert DayNight.is_night(local_epoch_with_hour(now, 20, 0, 0), .None, .Some((20, 7)))
-        assert DayNight.is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .Some((20, 7)))
-        assert DayNight.is_night(local_epoch_with_hour(now, 6, 0, 0), .None, .Some((20, 7)))
-        assert !DayNight.is_night(local_epoch_with_hour(now, 7, 0, 0), .None, .Some((20, 7)))
-        assert !DayNight.is_night(local_epoch_with_hour(now, 19, 0, 0), .None, .Some((20, 7)))
-        assert !DayNight.is_night(local_epoch_with_hour(now, 12, 0, 0), .None, .Some((20, 7)))
-        assert !DayNight.is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .None)
+        assert is_night(local_epoch_with_hour(now, 20, 0, 0), .None, .Some((20, 7)))
+        assert is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .Some((20, 7)))
+        assert is_night(local_epoch_with_hour(now, 6, 0, 0), .None, .Some((20, 7)))
+        assert !is_night(local_epoch_with_hour(now, 7, 0, 0), .None, .Some((20, 7)))
+        assert !is_night(local_epoch_with_hour(now, 19, 0, 0), .None, .Some((20, 7)))
+        assert !is_night(local_epoch_with_hour(now, 12, 0, 0), .None, .Some((20, 7)))
+        assert !is_night(local_epoch_with_hour(now, 23, 0, 0), .None, .None)
     }
 }

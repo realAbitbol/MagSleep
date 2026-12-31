@@ -16,19 +16,6 @@ pub struct SocketResponse {
     pub error: Option<str>
 }
 
-pub fn SocketResponse.new(
-    move id: str,
-    ok: bool,
-    config: Option<DaemonConfig>,
-    move error: Option<str>,
-) -> SocketResponse {
-    SocketResponse { id: id, ok: ok, config: config, error: error }
-}
-
-pub fn SocketRequest.new(move id: str, move cmd: str) -> SocketRequest {
-    SocketRequest { id: id, cmd: cmd }
-}
-
 priv const HEX_UPPER: str = "0123456789ABCDEF"
 
 priv fn push_json_string(mut out: std.text.Builder, s: str) {

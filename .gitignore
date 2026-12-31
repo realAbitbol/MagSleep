@@ -1,9 +1,6 @@
 .DS_Store
 .build/
 dist/
-*.xcodeproj/
-.vscode/
-docs/
 .cortexkit/
 __pycache__/
 *.pyc

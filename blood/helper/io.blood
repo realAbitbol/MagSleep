@@ -68,7 +68,6 @@ pub extern service HelperSys {
     fn IOServiceNameMatching(name: magsleep.core.PathC) -> u64 = "IOServiceNameMatching";
     fn IOServiceGetMatchingService(main_port: u32, matching: u64) -> u32 = "IOServiceGetMatchingService";
     fn IOServiceGetMatchingServices(main_port: u32, matching: u64, mut iterator: magsleep.core.U32Box) -> i32 = "IOServiceGetMatchingServices";
-    fn IOServiceOpen(service: u32, owning_task: u32, type_: u32, mut connection: magsleep.core.U32Box) -> i32 = "IOServiceOpen";
     fn IOServiceClose(connection: u32) -> i32 = "IOServiceClose";
     fn IOObjectRelease(object: u32) -> i32 = "IOObjectRelease";
     fn IOIteratorNext(iterator: u32) -> u32 = "IOIteratorNext";
@@ -324,7 +323,7 @@ pub fn current_system_is_awake() -> Option<bool> needs { HelperSys } {
         .Some(v) => v.to_i32()
         .None => return .None
     }
-    magsleep.core.SystemPowerState.is_awake(.Some(current_i), .Some(max_i))
+    magsleep.core.system_is_awake(.Some(current_i), .Some(max_i))
 }
 
 pub fn current_console_uid() -> Option<u32> needs { HelperSys } {

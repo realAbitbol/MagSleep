@@ -3,14 +3,14 @@ namespace magsleep.app
 pub const AGENT_NOTIFICATIONS_HEADING: str = "Paste these instructions into your AI agent:"
 pub const AGENT_INSTRUCTIONS_TEXT: str = "Set up magsafe led notifications for agent work using https://raw.githubusercontent.com/realAbitbol/MagSleep/refs/heads/master/agent_notifications.txt"
 
-pub fn copy_agent_instructions() needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
+pub fn copy_agent_instructions() -> bool needs { AppKitRaw, FoundationRaw, std.mem.Arena } {
     let pasteboard = AppKitRaw.pasteboard_general(AppKitRaw.nspasteboard())
     let _ = AppKitRaw.pasteboard_clear(pasteboard)
-    let _ = AppKitRaw.pasteboard_set_string(
+    AppKitRaw.pasteboard_set_string(
         pasteboard,
         nsstring_or_empty(AGENT_INSTRUCTIONS_TEXT),
         nsstring_static("public.utf8-plain-text"),
-    )
+    ) != 0u8
 }
 
 pub fn show_agent_notifications(mut state: AppContext) -> AppContext needs {
@@ -41,7 +41,7 @@ pub fn show_agent_notifications(mut state: AppContext) -> AppContext needs {
         .Some(w) => w
         .None => return state
     }
-    WindowRaw.window_set_title(window, nsstring_static("Set agent notifications"))
+    WindowRaw.window_set_title(window, nsstring_static(TITLE_AGENT_NOTIFICATIONS))
     WindowRaw.window_set_released(window, 0u8)
 
     let content = ViewRaw.view_init(FoundationRaw.alloc(ViewRaw.nsview()), objc.CgRect.new(0.0, 0.0, 480.0, 160.0))
@@ -83,7 +83,9 @@ pub fn show_agent_notifications(mut state: AppContext) -> AppContext needs {
         .None => {}
     }
     ViewRaw.scroll_set_document_view(scroll, text)
+    FoundationRaw.release_obj(text)
     ViewRaw.view_add_subview(content, scroll)
+    FoundationRaw.release_obj(scroll)
 
     let copy_button = ControlRaw.button_with_title(
         ControlRaw.nsbutton(),
@@ -94,6 +96,7 @@ pub fn show_agent_notifications(mut state: AppContext) -> AppContext needs {
     ViewRaw.view_set_frame(copy_button, objc.CgRect.new(368.0, 10.0, 92.0, 28.0))
     ControlRaw.control_set_key_equivalent(copy_button, nsstring_static("\r"))
     ViewRaw.view_add_subview(content, copy_button)
+    FoundationRaw.release_obj(content)
 
     state.agent_window = window
     WindowRaw.window_center(window)
@@ -104,17 +107,30 @@ pub fn show_agent_notifications(mut state: AppContext) -> AppContext needs {
     state
 }
 
-pub fn agent_copy_action(mut state: AppContext) -> AppContext needs {
-    AppKitRaw,
+pub fn close_agent_window(mut state: AppContext) -> AppContext needs {
     WindowRaw,
     FoundationRaw,
-    std.mem.Arena,
 } {
-    copy_agent_instructions()
     if state.agent_window.some() {
         WindowRaw.window_close(state.agent_window)
         FoundationRaw.release_obj(state.agent_window)
         state.agent_window = ObjH.zero()
+    }
+    state
+}
+
+pub fn agent_copy_action(mut state: AppContext) -> AppContext needs {
+    AppKitRaw,
+    FoundationRaw,
+    std.mem.Arena,
+    objc.Runtime,
+} {
+    if !copy_agent_instructions() {
+        show_error("Could not copy instructions to the clipboard.")
+        return state
+    }
+    if state.agent_window.some() {
+        FoundationRaw.perform_after_delay(state.target, selector_or_empty("agentCloseWindow:"), .None, 0.05)
     }
     state
 }

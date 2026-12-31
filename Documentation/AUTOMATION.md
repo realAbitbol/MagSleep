@@ -20,4 +20,4 @@ end tell
 | `installed` | Whether the privileged helper is installed |
 | `running` | Whether the helper daemon answered at query time |
 | `mode` | Active mode: `sleep`, `nightSchedule`, or `alwaysOff` |
-| `helperUpToDate` | Whether the installed helper matches the bundled one (omitted when no helper is installed, and while an installed helper's comparison is still pending; once complete, queries report the boolean) |
+| `helperUpToDate` | Whether the installed helper matches the bundled one (omitted when no helper is installed) |

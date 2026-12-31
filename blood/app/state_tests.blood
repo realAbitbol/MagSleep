@@ -10,6 +10,10 @@ test "status title and symbol precedence" {
     installing.is_installing = true
     assert status_title(installing) == "Installing helper…"
     assert status_symbol(installing) == "hourglass"
+    let uninstalling = AppContext {}
+    uninstalling.is_uninstalling = true
+    assert status_title(uninstalling) == "Uninstalling helper…"
+    assert status_symbol(uninstalling) == "hourglass"
 
     let waiting = AppContext {}
     waiting.waiting_for_daemon = true
@@ -85,12 +89,7 @@ test "fixed text cache, error buffer and config acknowledgement" {
     assert result.error_text() == "persist failed"
 }
 
-test "onboarding close gate and AppleScript status record" {
-    let state = AppContext {}
-    assert onboarding_should_close(state) == 0u8
-    state.onboarding_allows_close = true
-    assert onboarding_should_close(state) == 1u8
-
+test "AppleScript status record" {
     let record = status_details_record(true, true, .AlwaysOff, .Some(false))
     assert record.installed
     assert record.running
@@ -120,7 +119,7 @@ test "merge context preserves concurrent heap updates" {
     let current = AppContext {}
     current.is_refreshing = true
     current.needs_upgrade = true
-    current.helper_fp = HelperFingerprint { known: true, ino: 7, size: 9, mtime_sec: 11, mtime_nsec: 13 }
+    current.helper_fp = HelperFingerprint { ino: 7, size: 9, mtime_sec: 11, mtime_nsec: 13 }
 
     let merged = merge_context(original, updated, mut current)
     assert merged.installed
@@ -128,7 +127,6 @@ test "merge context preserves concurrent heap updates" {
     assert error_text_str(merged) == "failed"
     assert merged.is_refreshing
     assert merged.needs_upgrade
-    assert merged.helper_fp.known
     assert merged.helper_fp.ino == 7
 }
 

@@ -68,14 +68,6 @@ pub struct SMCPLimitData {
 
 @derive(Copy)
 @repr(C)
-pub struct SMCKeyInfoData {
-    pub data_size: u32 = 0
-    pub data_type: u32 = 0
-    pub data_attributes: u8 = 0
-}
-
-@derive(Copy)
-@repr(C)
 pub struct SMCParamStruct {
     pub key: u32 = 0
     pub vers: SMCVersion = SMCVersion {}
@@ -227,21 +219,6 @@ pub fn SMCConnection.write_byte(mut conn: SMCConnection, key: str, value: u8) ->
     request.key_info_size = size
     request.bytes[0] = value
     let _ = smc_call(conn.connection, request)?
-}
-
-pub fn SMC.key_info(key: str) -> (u32, str) needs { SmcSys } fails { SMCError } {
-    let conn = SMCConnection.open()?
-    let result = try {
-        let info = conn.key_info(key)?
-        info
-    } catch {
-        e => {
-            conn.close()
-            fail e
-        }
-    }
-    conn.close()
-    result
 }
 
 pub fn SMC.write_byte(key: str, value: u8) -> () needs { SmcSys } fails { SMCError } {

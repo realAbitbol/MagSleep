@@ -8,7 +8,11 @@ trap 'echo "" >&2
       echo "build-dmg.sh failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 cd "$(dirname "$0")/.."
-VERSION="${1:-1.0.0}"
+VERSION="${1:-$(sed -n 's/^VERSION[[:space:]]*?=[[:space:]]*//p' Makefile | head -1)}"
+if [ -z "$VERSION" ]; then
+    echo "error: no version given and no VERSION default found in Makefile" >&2
+    exit 1
+fi
 DIST="dist"
 APP="$DIST/MagSleep.app"
 DMG_NAME="MagSleep-${VERSION}"

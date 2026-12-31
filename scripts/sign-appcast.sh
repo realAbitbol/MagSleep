@@ -69,6 +69,7 @@ fi
 # URL) and guard the rewrite so a format change can't silently 404 the feed.
 # Rewrite via a temp file so GNU and BSD sed both work (no `sed -i ''`).
 TMP_APPCAST="$(mktemp "$STAGE/appcast.xml.XXXXXX")"
+trap 'rm -f "$TMP_APPCAST"' EXIT
 VERSION_ESCAPED="$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')"
 if ! sed -E "s|url=\"[^\"]*MagSleep-$VERSION_ESCAPED\.zip\"|url=\"$ASSET_URL\"|" \
         "$STAGE/appcast.xml" > "$TMP_APPCAST"; then

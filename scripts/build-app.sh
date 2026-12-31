@@ -6,7 +6,11 @@ trap 'echo "" >&2
       echo "build-app.sh failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 cd "$(dirname "$0")/.."
-VERSION="${1:-1.0.0}"
+VERSION="${1:-$(sed -n 's/^VERSION[[:space:]]*?=[[:space:]]*//p' Makefile | head -1)}"
+if [ -z "$VERSION" ]; then
+    echo "error: no version given and no VERSION default found in Makefile" >&2
+    exit 1
+fi
 export PATH="$HOME/.blood/bin:$PATH"
 
 if ! command -v blood >/dev/null 2>&1; then
@@ -67,18 +71,18 @@ blood build magsleep.app.main --target macos-arm64 --release --opt=z --lto=full 
 blood build magsleep.helper.main --target macos-arm64 --release --opt=z --lto=full -o "$APP/Contents/Resources/magsleep-helper"
 blood build magsleep.agent.main --target macos-arm64 --release --opt=z --lto=full -o "$APP/Contents/Resources/magsleep-agent"
 
- cp packaging/com.magsleep.helper.plist "$APP/Contents/Resources/"
- cp packaging/MagSleep.sdef "$APP/Contents/Resources/"
- cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
- cp scripts/install-helper.sh scripts/uninstall-helper.sh "$APP/Contents/Resources/"
- cp agent_notifications.txt "$APP/Contents/Resources/agent_notifications.txt"
- chmod +x "$APP/Contents/Resources/"*.sh "$APP/Contents/Resources/magsleep-helper" "$APP/Contents/Resources/magsleep-agent"
- HELPER_PLIST_SHA="$(shasum -a 256 "$APP/Contents/Resources/com.magsleep.helper.plist" | awk '{print $1}')"
- if ! [[ "$HELPER_PLIST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
-     echo "error: could not hash the bundled LaunchDaemon plist (got '${HELPER_PLIST_SHA}'); refusing to build" >&2
-     exit 1
- fi
- printf '%s' "$HELPER_PLIST_SHA" > "$APP/Contents/Resources/helper-plist-sha256.txt"
+cp packaging/com.magsleep.helper.plist "$APP/Contents/Resources/"
+cp packaging/MagSleep.sdef "$APP/Contents/Resources/"
+cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp scripts/install-helper.sh scripts/uninstall-helper.sh scripts/uninstall-cleanup.sh "$APP/Contents/Resources/"
+cp agent_notifications.txt "$APP/Contents/Resources/agent_notifications.txt"
+chmod +x "$APP/Contents/Resources/"*.sh "$APP/Contents/Resources/magsleep-helper" "$APP/Contents/Resources/magsleep-agent"
+HELPER_PLIST_SHA="$(shasum -a 256 "$APP/Contents/Resources/com.magsleep.helper.plist" | awk '{print $1}')"
+if ! [[ "$HELPER_PLIST_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "error: could not hash the bundled LaunchDaemon plist (got '${HELPER_PLIST_SHA}'); refusing to build" >&2
+    exit 1
+fi
+printf '%s' "$HELPER_PLIST_SHA" > "$APP/Contents/Resources/helper-plist-sha256.txt"
 
 scripts/fetch-sparkle.sh
 cp -R .build/sparkle/Sparkle.framework "$APP/Contents/Frameworks/"
@@ -113,7 +117,8 @@ sed -e "s/MAGSLEEP_VERSION/$VERSION/" -e "s/MAGSLEEP_BUILD/$BUILD_NUMBER/" \
     packaging/Info.plist > "$APP/Contents/Info.plist"
 
 codesign --force --sign - -i com.magsleep.helper "$APP/Contents/Resources/magsleep-helper"
-HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]')"
+codesign --force --sign - -i com.magsleep.agent "$APP/Contents/Resources/magsleep-agent"
+HELPER_CDHASH="$(codesign -dvvv "$APP/Contents/Resources/magsleep-helper" 2>&1 | sed -n 's/^CDHash=//p' | tr -d '[:space:]' || true)"
 if ! [[ "$HELPER_CDHASH" =~ ^[0-9a-fA-F]{40,64}$ ]]; then
     echo "error: could not determine the signed helper's cdhash (got '${HELPER_CDHASH}'); refusing to build a bundle without the cdhash pin" >&2
     exit 1

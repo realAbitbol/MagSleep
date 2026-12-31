@@ -1,6 +1,6 @@
 #!/bin/bash
 # Removes the MagSleep privileged helper and hands the LED back to macOS.
-# Runs as root. Usage: uninstall-helper.sh [resources] [user]
+# Runs as root. Usage: uninstall-helper.sh
 set -euo pipefail
 
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
@@ -17,53 +17,63 @@ BIN="/Library/PrivilegedHelperTools/$LABEL"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 LOG_DIR="/Library/Logs/MagSleep"
 CONFIG_DIR="/Library/Preferences/MagSleep"
-LOCK_FILE="/var/run/magsleep-install.lock"
-RESOURCES="${1:-}"
-USER_NAME="${2:-}"
-RESOURCES="${RESOURCES%/}"
-APP_BUNDLE=""
-USER_HOME=""
-USER_UID=""
-
-case "$RESOURCES" in
-    */Contents/Resources)
-        APP_BUNDLE="$(/usr/bin/dirname "$(/usr/bin/dirname "$RESOURCES")")"
-        ;;
-esac
-case "$APP_BUNDLE" in
-    /*.app) ;;
-    *) APP_BUNDLE="" ;;
-esac
-
-case "$USER_NAME" in
-    ""|*[!A-Za-z0-9._-]*) USER_NAME="" ;;
-esac
-if [ -n "$USER_NAME" ]; then
-    USER_UID="$(/usr/bin/id -u "$USER_NAME" 2>/dev/null || true)"
-    case "$USER_UID" in
-        ""|*[!0-9]*) USER_UID="" ;;
-    esac
-    USER_HOME="$(/usr/bin/dscl . -read "/Users/$USER_NAME" NFSHomeDirectory 2>/dev/null | /usr/bin/awk '{print $2}' || true)"
-    case "$USER_HOME" in
-        /Users/*) ;;
-        *) USER_HOME="/Users/$USER_NAME" ;;
-    esac
-fi
+LOCK_DIR="/var/run/magsleep-install.lock"
+LOCK_ACQUIRED=0
 
 if [ "$(/usr/bin/id -u)" -ne 0 ]; then
     echo "refusing to uninstall: must run as root" >&2
     exit 1
 fi
 
+lock_is_stale() {
+    local pid_file="$LOCK_DIR/pid"
+    [ -f "$pid_file" ] || return 1
+    local pid
+    pid="$(/bin/cat "$pid_file" 2>/dev/null || true)"
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    ! /bin/kill -0 "$pid" 2>/dev/null
+}
+
+acquire_lock() {
+    if [ -f "$LOCK_DIR" ] && [ ! -d "$LOCK_DIR" ]; then
+        /bin/rm -f "$LOCK_DIR"
+    fi
+    if /bin/mkdir "$LOCK_DIR" 2>/dev/null; then
+        /bin/echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
+        return 0
+    fi
+    if lock_is_stale; then
+        /bin/rm -rf "$LOCK_DIR"
+        if /bin/mkdir "$LOCK_DIR" 2>/dev/null; then
+            /bin/echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
+            return 0
+        fi
+    fi
+    return 1
+}
+
+release_lock() {
+    if [ "$LOCK_ACQUIRED" -eq 1 ]; then
+        LOCK_ACQUIRED=0
+        /bin/rm -rf "$LOCK_DIR"
+    fi
+}
+
 if [ "$LOCKED" -eq 0 ]; then
-    rc=0
-    /usr/bin/lockf -s -t 0 -k "$LOCK_FILE" /bin/bash "$0" --locked "$@" || rc=$?
-    if [ "$rc" -eq 0 ]; then
-        /bin/rm -f "$LOCK_FILE"
-    fi
-    if [ "$rc" -eq 75 ]; then
+    if ! acquire_lock; then
         echo "Another MagSleep install/uninstall is already in progress." >&2
+        exit 75
     fi
+    LOCK_ACQUIRED=1
+    trap release_lock EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    rc=0
+    /bin/bash "$0" --locked "$@" || rc=$?
+    release_lock
     exit "$rc"
 fi
 
@@ -102,41 +112,4 @@ fi
 /bin/rm -rf "$LOG_DIR"
 /bin/rm -rf "$CONFIG_DIR"
 /bin/rm -rf /tmp/magsleep
-
-# The app is still running while this script returns, and AppKit/Sparkle flush
-# preferences during termination. Clean the user files only after the app has
-# exited, then remove the app bundle too.
-if [ -n "$USER_HOME" ]; then
-    APP_PID=""
-    if [ -n "$APP_BUNDLE" ]; then
-        APP_PID="$(/usr/bin/pgrep -f "$APP_BUNDLE/Contents/MacOS/MagSleep" 2>/dev/null | /usr/bin/head -n 1 || true)"
-    fi
-    /usr/bin/nohup /bin/sh -c '
-        pid="$1"
-        home="$2"
-        user="$3"
-        bundle="$4"
-        if [ -n "$pid" ]; then
-            i=0
-            while /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do
-                /bin/sleep 0.1
-                i=$((i + 1))
-            done
-        else
-            /bin/sleep 0.5
-        fi
-        if [ -n "$user" ]; then
-            /usr/bin/sudo -u "$user" -H /usr/bin/defaults delete com.magsleep.MagSleep >/dev/null 2>&1 || true
-        fi
-        /bin/rm -f "$home/Library/Preferences/com.magsleep.MagSleep.plist"
-        /bin/rm -rf "$home/Library/Logs/MagSleep" \
-            "$home/Library/Caches/com.magsleep.MagSleep" \
-            "$home/Library/HTTPStorages/com.magsleep.MagSleep" \
-            "$home/Library/Saved Application State/com.magsleep.MagSleep.savedState" \
-            "$home/Library/Application Support/MagSleep"
-        if [ -n "$bundle" ]; then
-            /bin/rm -rf "$bundle"
-        fi
-    ' /bin/sh "$APP_PID" "$USER_HOME" "$USER_NAME" "$APP_BUNDLE" </dev/null >/dev/null 2>&1 &
-fi
 echo "MagSleep helper removed"

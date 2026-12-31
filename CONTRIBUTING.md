@@ -50,7 +50,7 @@ git clone https://github.com/realAbitbol/MagSleep.git
 cd MagSleep
 export PATH="$HOME/.blood/bin:$PATH"
 
-make install-hooks   # optional: run the same checks as the pre-commit hook
+make install-hooks   # optional: install the tracked pre-commit hook (checks run at commit time)
 make test            # blood test
 make lint            # blood check + blood lint
 make app VERSION=1.5.4
@@ -60,21 +60,22 @@ make doctor          # read-only local diagnostics; no sudo/admin prompt
 
 `make test` is the primary test loop (`blood test`). Tests are normal Blood
 `test` blocks in sibling `*_tests.blood` files, grouped by package
-(`blood/core`, `blood/app`, `blood/helper`, `blood/tools/verify-key`). The
+(`blood/core`, `blood/app`, `blood/helper`, `blood/agent`, `blood/tools/verify-key`). The
 pre-commit hook runs `blood check`, `blood lint`, `blood test`, and builds the
-arm64 app and helper.
+arm64 app, helper, and agent CLI.
 
 ### Working on the app and helper
 
-- `blood/app/` owns the AppKit menu bar UI, onboarding, AppleScript handlers,
+- `blood/app/` owns the AppKit menu bar UI, AppleScript handlers,
   Sparkle integration, and privileged script dispatch.
 - `blood/helper/` owns the root LaunchDaemon: IOKit power/display events, SMC
   writes, socket requests, night-schedule worker, and log rotation.
 - `blood/core/` owns shared config, socket protocol/framing, SMC access,
   Mach-O hashing, subprocess execution, and state machines.
 - `scripts/install-helper.sh` and `scripts/uninstall-helper.sh` are privileged
-  scripts. Run `bash -n` and `shellcheck -S warning` on any shell change, and
-  describe the failure/rollback behavior in your PR.
+  scripts; `scripts/uninstall-cleanup.sh` is the detached user cleanup launched
+  after uninstall. Run `bash -n` and `shellcheck -S warning` on any shell
+  change, and describe the failure/rollback behavior in your PR.
 - Helper revisions are derived from commits touching helper-affecting paths;
   do not edit `helper-revision.txt` manually.
 - Changes in user-visible behavior should update `README.md` and the relevant

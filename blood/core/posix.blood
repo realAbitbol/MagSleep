@@ -6,7 +6,6 @@ namespace magsleep.core
 
 pub const AF_UNIX: i32 = 1
 pub const SOCK_STREAM: i32 = 1
-pub const F_GETFD: i32 = 1
 pub const F_SETFD: i32 = 2
 pub const FD_CLOEXEC: i32 = 1
 pub const F_GETFL: i32 = 3
@@ -24,7 +23,6 @@ pub const POLLIN: i16 = 1
 pub const POLLOUT: i16 = 4
 pub const POLLERR: i16 = 8
 pub const POLLHUP: i16 = 16
-pub const POLLNVAL: i16 = 32
 pub const S_IFMT: u16 = 0xF000
 pub const S_IFSOCK: u16 = 0xC000
 pub const S_IFDIR: u16 = 0x4000
@@ -269,7 +267,6 @@ pub fn set_nosigpipe(fd: i32) -> bool needs { PosixSys } {
 pub enum UnixSocketError {
     PathTooLong
     InvalidPath
-    WriteFailed
 }
 
 pub fn make_sock_addr(path: str) -> Result<SockAddrUn, UnixSocketError> {

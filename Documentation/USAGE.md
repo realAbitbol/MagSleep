@@ -1,6 +1,6 @@
 ## Usage
 
-1. On first launch, MagSleep opens the **Welcome to MagSleep** onboarding window. Choose **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** to install the root helper and enter your admin password once.
+1. On first launch, MagSleep asks for your administrator password once to install the root helper and starts in **Sleep Mode**. Cancelling the password prompt quits MagSleep.
 2. After installation, click the menu bar icon and choose an exclusive mode at any time:
    - **Sleep Mode** — LED off while the Mac sleeps, restored to macOS on wake (recommended)
    - **Night Schedule** — LED off from sunset to sunrise, macOS control during the day
@@ -15,7 +15,7 @@ That's it. Sleep and wake are handled automatically. **Quit MagSleep** returns t
 |------|--------|
 | **Sleep Mode** | LED off while the Mac sleeps, restored to macOS on wake |
 | **Night Schedule** | LED off from sunset to sunrise, macOS control during the day |
-| **Always Off** | LED stays off at all times (re-asserted even after plug-in/unplug) |
+| **Always Off** | LED stays off at all times while connected (dormant while unplugged) |
 | **Launch at Login** | Start MagSleep when you log in |
 | **Check for Updates…** | Check for app updates via Sparkle (also checked automatically twice a day); disabled when the updater cannot start |
 | **Set agent notifications** | Open a window with a copy-paste prompt for an AI agent; **Copy** copies the instructions and closes the window |
@@ -48,7 +48,7 @@ Mac goes to sleep  →  helper writes ACLC = 1  →  MagSafe LED off
 Mac wakes up       →  helper writes ACLC = 0  →  macOS controls the LED again
 ```
 
-MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack, no socket polling), listens for system sleep/wake (`IORegisterForSystemPower`), re-asserts the active LED mode every 3 seconds so **Always Off** stays off even when you plug in or unplug the charger, and runs a 1-second display check. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why the first mode selection asks for your password once. If the MagSafe cable is unplugged, the helper enters a dormant state: it skips LED writes, shows `cable.connector.horizontal` with **Dormant — MagSafe unplugged** in the menu bar, and resumes the selected mode automatically when the cable is reconnected. Quitting the app suspends control and restores the LED to macOS; reopening the app resumes the configured mode.
+MagSleep is a lightweight AppKit menu bar app plus a privileged LaunchDaemon. The daemon serves app requests over a unix socket (`/var/run/magsleep.sock`, request/ack) and polls socket descriptors in its event loop, listens for system sleep/wake (`IORegisterForSystemPower`), re-asserts the active LED mode every 3 seconds, and polls display sleep every second. It writes the MagSafe LED SMC key `ACLC`; root is required for SMC writes, which is why first launch asks for your password once to install the helper. A separate 1-second poll checks MagSafe `ConnectionActive`. If the cable is unplugged, the helper enters a dormant state: it skips LED writes, shows `cable.connector.horizontal` with **Dormant — MagSafe unplugged** in the menu bar, and resumes the selected mode automatically when the cable is reconnected. Quitting the app suspends control and restores the LED to macOS; reopening the app resumes the configured mode.
 
 **Display-off detection (Sleep Mode):** the LED turns off when the Mac sleeps **or** when the displays sleep. The daemon polls `CGDisplayIsAsleep` once per second for every online display; if all online displays are asleep, the display state is asleep. This covers external displays and clamshell mode with an external display. If `CGDisplayIsAsleep` is unavailable, the daemon falls back to the internal panel brightness (`IOMobileFramebuffer`, `IOMFBBrightnessLevel`) with an `AppleClamshellState` guard and then to `IODisplayWrangler` notifications.
 

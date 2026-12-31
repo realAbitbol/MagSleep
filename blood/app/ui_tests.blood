@@ -142,6 +142,8 @@ test "agent notifications window uses requested style and deferred callback work
         SparkleRaw,
         DispatchRaw,
         DarwinBackgroundOps,
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
         UiTestRaw,
     } {
         assert register_app_classes()

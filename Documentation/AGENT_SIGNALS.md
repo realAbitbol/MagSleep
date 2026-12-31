@@ -367,4 +367,4 @@ exit "$status"
 
 The CLI exits non-zero if the helper is not installed/running or rejects the command. If MagSleep is quit/suspended, the signal is ignored and the CLI exits 0.
 
-Check `make doctor` / `magsleep-helper --status` for helper health. Signals are intentionally best-effort; an agent must never fail its task because a notification failed.
+Check `make doctor` (or `/Applications/MagSleep.app/Contents/Resources/magsleep-helper --status`) for helper health. Signals are intentionally best-effort; an agent must never fail its task because a notification failed.

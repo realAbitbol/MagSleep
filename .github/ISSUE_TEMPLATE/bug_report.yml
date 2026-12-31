@@ -24,7 +24,7 @@ body:
     attributes:
       label: MagSleep version
       description: From **About MagSleep…**.
-      placeholder: "1.4.9"
+      placeholder: "1.5.4"
     validations:
       required: true
   - type: input
@@ -39,7 +39,7 @@ body:
     attributes:
       label: Area
       options:
-        - App menu or onboarding UI
+        - App menu
         - Helper installation or update
         - Sleep / wake / display detection
         - Night Schedule

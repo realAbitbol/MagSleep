@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the MagSleep privileged helper. Runs as root, invoked by the app.
-# Usage: install-helper.sh <app-resources-dir> <console-user> [helper-revision]
+# Usage: install-helper.sh <app-resources-dir> [helper-revision]
 #
 # Security model: this script is invoked through `osascript ... with
 # administrator privileges` with a clean environment. All privileged work is
@@ -24,8 +24,9 @@ BIN="/Library/PrivilegedHelperTools/$LABEL"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 LOG_DIR="/Library/Logs/MagSleep"
 CONFIG_DIR="/Library/Preferences/MagSleep"
-HELPER_REVISION="${3:-unknown}"
-LOCK_FILE="/var/run/magsleep-install.lock"
+HELPER_REVISION="${2:-unknown}"
+LOCK_DIR="/var/run/magsleep-install.lock"
+LOCK_ACQUIRED=0
 STAGE_DIR=""
 BIN_NEW="$BIN.new"
 PLIST_NEW="$PLIST.new"
@@ -43,6 +44,42 @@ case "$RESOURCES" in
     /*) ;;
     *) echo "refusing to install: resources path must be absolute" >&2; exit 1 ;;
 esac
+
+lock_is_stale() {
+    local pid_file="$LOCK_DIR/pid"
+    [ -f "$pid_file" ] || return 1
+    local pid
+    pid="$(/bin/cat "$pid_file" 2>/dev/null || true)"
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    ! /bin/kill -0 "$pid" 2>/dev/null
+}
+
+acquire_lock() {
+    if [ -f "$LOCK_DIR" ] && [ ! -d "$LOCK_DIR" ]; then
+        /bin/rm -f "$LOCK_DIR"
+    fi
+    if /bin/mkdir "$LOCK_DIR" 2>/dev/null; then
+        /bin/echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
+        return 0
+    fi
+    if lock_is_stale; then
+        /bin/rm -rf "$LOCK_DIR"
+        if /bin/mkdir "$LOCK_DIR" 2>/dev/null; then
+            /bin/echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
+            return 0
+        fi
+    fi
+    return 1
+}
+
+release_lock() {
+    if [ "$LOCK_ACQUIRED" -eq 1 ]; then
+        LOCK_ACQUIRED=0
+        /bin/rm -rf "$LOCK_DIR"
+    fi
+}
 
 cleanup() {
     local rc=$?
@@ -64,11 +101,15 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ "$LOCKED" -eq 0 ]; then
-    rc=0
-    /usr/bin/lockf -s -t 0 -k "$LOCK_FILE" /bin/bash "$0" --locked "$RESOURCES" "${2:-}" "$HELPER_REVISION" || rc=$?
-    if [ "$rc" -eq 75 ]; then
+    if ! acquire_lock; then
         echo "Another MagSleep install is already in progress." >&2
+        exit 75
     fi
+    LOCK_ACQUIRED=1
+    trap release_lock EXIT
+    rc=0
+    /bin/bash "$0" --locked "$RESOURCES" "$HELPER_REVISION" || rc=$?
+    release_lock
     exit "$rc"
 fi
 
@@ -104,7 +145,7 @@ if [ ! -f "$RESOURCES/magsleep-helper" ] || [ ! -f "$RESOURCES/$LABEL.plist" ]; 
 fi
 
 # Directory creation and staging happen only after the bundle and pins pass
-# validation. The lock file under /var/run is the sole pre-verification write.
+# validation. The lock directory under /var/run is the sole pre-verification write.
 /usr/bin/install -d -m 755 -o root -g wheel /Library/PrivilegedHelperTools "$LOG_DIR" "$CONFIG_DIR"
 STAGE_DIR="$(/usr/bin/mktemp -d /Library/PrivilegedHelperTools/.magsleep-stage.XXXXXX)"
 /usr/sbin/chown -R root:wheel "$STAGE_DIR"
@@ -117,7 +158,7 @@ BACKUP_DIR="$STAGE_DIR/backup"
 /usr/bin/install -m 755 -o root -g wheel "$RESOURCES/magsleep-helper" "$STAGE_DIR/magsleep-helper"
 /usr/bin/install -m 644 -o root -g wheel "$RESOURCES/$LABEL.plist" "$STAGE_DIR/$LABEL.plist"
 
-STAGED_CDHASH="$(/usr/bin/codesign -dvvv "$STAGE_DIR/magsleep-helper" 2>&1 | /usr/bin/sed -n 's/^CDHash=//p' | /usr/bin/tr -d '[:space:]')"
+STAGED_CDHASH="$(/usr/bin/codesign -dvvv "$STAGE_DIR/magsleep-helper" 2>&1 | /usr/bin/sed -n 's/^CDHash=//p' | /usr/bin/tr -d '[:space:]' || true)"
 if [ -z "$STAGED_CDHASH" ] || [ "$STAGED_CDHASH" != "$EXPECTED_CDHASH" ]; then
     echo "refusing to install: staged helper binary does not match the app's recorded cdhash (tampered bundle?)" >&2
     exit 1

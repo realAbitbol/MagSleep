@@ -66,6 +66,13 @@ pub fn AgentSignalState.is_active(state: AgentSignalState, now_ms: u64) -> bool 
 
 // Color for the current blink phase, or None when nothing is active. Call
 // expire() first when mutating state; this view tolerates an expired done.
+pub fn AgentSignalState.led_color_at(state: AgentSignalState, now_ms: u64, is_system_sleeping: bool) -> Option<MagSafeColor> {
+    if is_system_sleeping {
+        return .None
+    }
+    state.color_at(now_ms)
+}
+
 pub fn AgentSignalState.color_at(state: AgentSignalState, now_ms: u64) -> Option<MagSafeColor> {
     if state.done_active {
         let elapsed = elapsed_ms(now_ms, state.done_started_ms)

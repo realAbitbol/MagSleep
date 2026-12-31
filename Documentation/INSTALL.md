@@ -2,7 +2,7 @@
 
 1. Download the latest MagSleep DMG from the [Releases](https://github.com/realAbitbol/MagSleep/releases) page.
 2. Open the DMG and drag **MagSleep** into **Applications**.
-3. Launch MagSleep. Because the helper is not installed yet, it opens the **Welcome to MagSleep** onboarding window: pick **Sleep Mode** or **Always Off**, optionally enable **Launch at Login**, then click **Install & Start** (asks for your admin password once).
+3. Launch MagSleep. It asks for your administrator password once to install the helper and starts in **Sleep Mode**. Cancelling the password prompt quits MagSleep.
 4. After installation the app stays in the menu bar; you can switch between **Sleep Mode**, **Night Schedule**, and **Always Off** from the menu bar icon at any time. Mode items stay disabled until the helper is installed and running.
 
 > [!IMPORTANT]
@@ -52,7 +52,7 @@ xattr -l /Applications/MagSleep.app | grep quarantine
 No output means the flag is gone and Gatekeeper will no longer block it.
 
 > [!NOTE]
-> - Removing the quarantine flag is safe: MagSleep is open source and built locally from this repository.
+> - Removing the quarantine flag is safe: MagSleep is open source and built in CI from this repository.
 > - Gatekeeper exceptions work best when the app lives in `/Applications`. If it still won't open, move it there and retry Method A or B.
 
 ### Updating
@@ -60,7 +60,7 @@ No output means the flag is gone and Gatekeeper will no longer block it.
 - **Automatic**: Sparkle checks the appcast every 12 hours and offers new app versions when one is available.
 - **Manual**: click **Check for Updates…** in the menu bar to check right now.
 - App updates are downloaded and installed **in-place by Sparkle** (no DMG, no need to reinstall), then the app relaunches.
-- If the helper itself changed, MagSleep shows an **Update Helper…** menu item (and a launch prompt) because updating the helper needs your admin password once.
+- If the helper itself changed, MagSleep shows an **Update Helper…** menu item because updating the helper needs your admin password once. Cancelling that admin prompt quits MagSleep.
 - If you ever reinstall from a fresh DMG instead, macOS may block it again — see the Gatekeeper guide above.
 
 ### Uninstalling
@@ -80,7 +80,7 @@ sudo rm -f /var/run/magsleep.sock
 sudo rm -rf /Library/Preferences/MagSleep
 sudo rm -rf /Library/Logs/MagSleep
 sudo rm -rf /tmp/magsleep
-sudo rm -f /var/run/magsleep-install.lock
+sudo rm -rf /var/run/magsleep-install.lock
 sudo rm -rf /Applications/MagSleep.app
 defaults delete com.magsleep.MagSleep 2>/dev/null || true
 rm -f ~/Library/Preferences/com.magsleep.MagSleep.plist

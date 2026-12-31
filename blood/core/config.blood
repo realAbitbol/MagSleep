@@ -336,7 +336,7 @@ pub fn DaemonConfig.apply(mut config: DaemonConfig, command: str) -> bool {
 
 // MARK: - ConfigStore (PosixSys file I/O)
 
-pub fn ConfigStore.read(path: str) -> Option<DaemonConfig> needs { PosixSys } {
+pub fn ConfigStore.read_text(path: str) -> Option<str> needs { PosixSys } {
     let fd = open_file(path, O_RDONLY | O_CLOEXEC, 0) ?? return .None
     defer close_raw(fd)
     let data = std.bytes.Bytes.with_capacity(1024)
@@ -360,11 +360,15 @@ pub fn ConfigStore.read(path: str) -> Option<DaemonConfig> needs { PosixSys } {
             .Failed => return .None,
         }
     }
-    let text = try {
-        data.to_str()?
+    try {
+        .Some(data.to_str()?)
     } catch {
-        std.Malformed { .. } => return .None
+        std.Malformed { .. } => .None
     }
+}
+
+pub fn ConfigStore.read(path: str) -> Option<DaemonConfig> needs { PosixSys } {
+    let text = ConfigStore.read_text(path) ?? return .None
     decode_config(text)
 }
 

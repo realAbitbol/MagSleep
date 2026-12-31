@@ -114,9 +114,7 @@ pub fn DaemonLEDState.reassert(
     DaemonReassertOutcome { cleared_stale_sleep: cleared, write: write }
 }
 
-pub struct SystemPowerState {}
-
-pub fn SystemPowerState.is_awake(current_power_state: Option<i32>, max_power_state: Option<i32>) -> Option<bool> {
+pub fn system_is_awake(current_power_state: Option<i32>, max_power_state: Option<i32>) -> Option<bool> {
     let current = match current_power_state {
         .Some(v) => v
         .None => return .None
@@ -137,7 +135,7 @@ pub fn SystemPowerState.is_awake(current_power_state: Option<i32>, max_power_sta
     .None
 }
 
-pub fn SystemPowerState.initial_sleeping(is_awake: Option<bool>, sleep_image_recent: bool) -> bool {
+pub fn system_initial_sleeping(is_awake: Option<bool>, sleep_image_recent: bool) -> bool {
     match is_awake {
         .Some(true) => false
         .Some(false) => true

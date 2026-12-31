@@ -25,7 +25,7 @@ Instead, report vulnerabilities privately by:
 Please include as much information as possible about the issue:
 
 - the MagSleep version (**About MagSleep…**) and your macOS version
-- whether the helper is installed and whether it is running (the menu-bar icon, or **About MagSleep…**)
+- whether the helper is installed and whether it is running (the menu-bar icon, `get led status`, or **About MagSleep…** helper status)
 - the steps to reproduce, and what you expected instead
 - relevant log lines:
   - app operations/errors: `~/Library/Logs/MagSleep/app.log`
@@ -67,14 +67,14 @@ Several properties are deliberate and worth understanding before reporting:
 ### Install-time integrity check, and its limits
 
 `install-helper.sh` runs under a cleaned environment (`env -i` with a fixed
-`PATH`), serializes with a lock under `/var/run`, and verifies before modifying
+`PATH`), serializes with a `/var/run/magsleep-install.lock` directory lock, and verifies before modifying
 the installed helper that (1) the enclosing app bundle passes
 `codesign --verify --deep --strict`, (2) the bundled helper's cdhash matches the
 pin recorded at build time (`helper-cdhash.txt`), and (3) the LaunchDaemon plist
 matches `helper-plist-sha256.txt`. It then copies both files into a root-owned
 staging directory, verifies the staged copies, re-signs the binary at its final
 path, and rolls back to the previous binary/plist if launchd rejects the new
-job. The lock file under `/var/run` is the only pre-verification write.
+job. The lock directory under `/var/run` is the only pre-verification write.
 
 This catches **partial** tampering — a swapped binary/plist that leaves a pin
 stale — and closes the verify-then-copy TOCTOU window. It cannot catch a

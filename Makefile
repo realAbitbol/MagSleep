@@ -42,7 +42,8 @@ lint:
 	blood check
 	blood lint
 
-# Point git at the tracked hooks directory (no copying; every clone gets it).
+# Point git at the tracked hooks directory (no copying; every clone gets it);
+# the hook itself runs the checks when a commit is made.
 install-hooks:
 	git config core.hooksPath scripts/git-hooks
 	@echo "installed git hooks from scripts/git-hooks"

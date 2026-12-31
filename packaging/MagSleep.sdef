@@ -12,7 +12,7 @@
             <property name="mode" code="mode" type="text" description="Active mode: sleep, nightSchedule, or alwaysOff">
                 <cocoa key="mode"/>
             </property>
-            <property name="helperUpToDate" code="hupd" type="boolean" description="Whether the installed helper matches the bundled one (missing when no helper is installed or while a helper comparison is still pending; reported as a boolean once complete)">
+            <property name="helperUpToDate" code="hupd" type="boolean" description="Whether the installed helper matches the bundled one (missing when no helper is installed)">
                 <cocoa key="helperUpToDate"/>
             </property>
         </record-type>

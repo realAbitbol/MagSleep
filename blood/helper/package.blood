@@ -33,7 +33,6 @@ Package {
             "IOServiceGetMatchingServices",
             "IOServiceMatching",
             "IOServiceNameMatching",
-            "IOServiceOpen",
             "SCDynamicStoreCopyConsoleUser",
             "dispatch_queue_create",
             "magsleep_display_callback",

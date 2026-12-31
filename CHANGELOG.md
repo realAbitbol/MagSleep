@@ -12,13 +12,20 @@ it for the GitHub release body and the in-app Sparkle update notes.
 
 ### Changed
 
+- Removed the first-run onboarding window. A fresh launch defaults to **Sleep Mode** and prompts once to install the helper; cancelling the install or helper update quits MagSleep.
 - Release builds now use `macos-latest` instead of `xcode-27`.
 - Uninstall now removes `/Applications/MagSleep.app`, the root-owned `/var/run/magsleep-install.lock`, and user preferences, caches, logs, HTTP storage, and saved state after the app exits; the app no longer attempts preferences cleanup before termination.
+- Uninstall cleanup runs from the bundled user-level cleanup script after the app returns, and Launch at Login is disabled before cleanup.
+- Helper install/uninstall locking now uses an atomic directory lock with stale-lock recovery.
+- Release CI now runs `blood check`/`blood lint`, and the release gate includes `blood/tools/verify-key` in sensitive-path checks.
 
 ### Fixed
 
 - Uninstall cleanup now deletes `com.magsleep.MagSleep` defaults as the logged-in user and handles a trailing slash in the resources path.
+- Refused admin authorization during install or update now exits cleanly instead of leaving a half-configured app running.
+- Removed dead app/core helpers, unused ObjC selectors, no-op branches, and obsolete onboarding state after the onboarding removal.
 - Removed obsolete SwiftPM Dependabot configuration and refreshed structure and ADR documentation.
+- Updated documentation for the onboarding removal, uninstall cleanup, and current test counts.
 
 ## [1.5.3] - 2026-12-31
 

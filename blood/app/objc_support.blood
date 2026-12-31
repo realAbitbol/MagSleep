@@ -28,8 +28,8 @@ priv extern service FoundationRaw {
     @objc("release") fn release_obj(obj: ObjH)
 
     @objc_class("NSString") fn nsstring() -> ObjH
-    @objc("stringWithUTF8String:") fn string_with_utf8(cls: ObjH, s: std.ffi.CStr) -> ObjH
-    @objc("UTF8String") fn utf8_string(obj: ObjH) -> std.ffi.CStr
+    @objc("stringWithUTF8String:") fn string_with_utf8(cls: ObjH, s: std.ffi.CStr) -> Option<ObjH>
+    @objc("UTF8String") fn utf8_string(obj: ObjH) -> Option<std.ffi.CStr>
 
     @objc_class("NSNumber") fn nsnumber() -> ObjH
     @objc("numberWithBool:") fn number_bool(cls: ObjH, v: u8) -> ObjH
@@ -57,12 +57,7 @@ priv extern service FoundationRaw {
     @objc("processIdentifier") fn process_identifier(obj: ObjH) -> i32
     @objc("activateWithOptions:") fn activate_with_options(obj: ObjH, opts: u64) -> u8
 
-    @objc_class("NSUserDefaults") fn nsuserdefaults() -> ObjH
-    @objc("standardUserDefaults") fn standard_defaults(cls: ObjH) -> ObjH
-    @objc("boolForKey:") fn defaults_bool(obj: ObjH, key: ObjH) -> u8
-    @objc("setBool:forKey:") fn defaults_set_bool(obj: ObjH, value: u8, key: ObjH)
     @objc("performSelector:withObject:afterDelay:") fn perform_after_delay(obj: ObjH, sel: objc.ObjcSel, arg: Option<ObjH>, delay: f64)
-    fn ns_user_name() -> ObjH = "NSUserName";
 
     @objc_class("NSRunLoop") fn nsrunloop() -> ObjH
     @objc("currentRunLoop") fn current_run_loop(cls: ObjH) -> ObjH
@@ -124,7 +119,6 @@ priv extern service AppKitRaw {
     @objc_class("NSWorkspace") fn nsworkspace() -> ObjH
     @objc("sharedWorkspace") fn shared_workspace(cls: ObjH) -> ObjH
     @objc("openURL:") fn workspace_open_url(obj: ObjH, url: ObjH) -> u8
-    @objc("iconForFile:") fn workspace_icon_for_file(obj: ObjH, path: ObjH) -> ObjH
 
     @objc_class("NSTimer") fn nstimer() -> ObjH
     @objc("timerWithTimeInterval:target:selector:userInfo:repeats:") fn timer_with_interval(cls: ObjH, interval: f64, target: ObjH, sel: objc.ObjcSel, info: ObjH, repeats: u8) -> ObjH
@@ -153,13 +147,15 @@ pub extern service ButtonRaw {
 priv extern service ServiceManagementRaw {
     @objc_class("SMAppService") fn smappservice() -> ObjH
     @objc("mainAppService") fn main_app(cls: ObjH) -> Option<ObjH>
-    @objc("registerAndReturnError:") fn register_app(obj: ObjH, err: std.ffi.Ptr<u8>) -> u8
-    @objc("unregisterAndReturnError:") fn unregister_app(obj: ObjH, err: std.ffi.Ptr<u8>) -> u8
+    @objc("registerAndReturnError:") fn register_app(obj: ObjH, err: Option<std.ffi.Ptr<u8>>) -> u8
+    @objc("unregisterAndReturnError:") fn unregister_app(obj: ObjH, err: Option<std.ffi.Ptr<u8>>) -> u8
     @objc("status") fn service_status(obj: ObjH) -> i64
 }
 
 priv extern service SparkleRaw {
     @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn controller_init(obj: ObjH, starting: u8, updater_delegate: Option<ObjH>, user_driver_delegate: Option<ObjH>) -> Option<ObjH>
+    @objc("updater") fn controller_updater(obj: ObjH) -> Option<ObjH>
+    @objc("startUpdater:") fn updater_start(obj: ObjH, error: Option<std.ffi.Ptr<u8>>) -> u8
     @objc("checkForUpdates:") fn check_for_updates(obj: ObjH, sender: Option<ObjH>)
 }
 
@@ -177,11 +173,7 @@ priv extern service WindowRaw {
     @objc_class("NSWindow") fn nswindow() -> ObjH
     @objc("initWithContentRect:styleMask:backing:defer:") fn window_init(obj: ObjH, move rect: objc.CgRect, style: u64, backing: u64, defer: u8) -> Option<ObjH>
     @objc("setTitle:") fn window_set_title(obj: ObjH, title: ObjH)
-    @objc("setTitleVisibility:") fn window_set_title_visibility(obj: ObjH, visibility: i64)
-    @objc("setTitlebarAppearsTransparent:") fn window_set_titlebar_transparent(obj: ObjH, value: u8)
-    @objc("setMovableByWindowBackground:") fn window_set_movable(obj: ObjH, value: u8)
     @objc("setReleasedWhenClosed:") fn window_set_released(obj: ObjH, value: u8)
-    @objc("setDelegate:") fn window_set_delegate(obj: ObjH, delegate: ObjH)
     @objc("setContentView:") fn window_set_content_view(obj: ObjH, view: ObjH)
     @objc("center") fn window_center(obj: ObjH)
     @objc("makeKeyAndOrderFront:") fn window_show(obj: ObjH, sender: Option<ObjH>)
@@ -215,35 +207,18 @@ priv extern service ViewRaw {
 priv extern service ControlRaw {
     @objc_class("NSButton") fn nsbutton() -> ObjH
     @objc("buttonWithTitle:target:action:") fn button_with_title(cls: ObjH, title: ObjH, target: ObjH, action: objc.ObjcSel) -> ObjH
-    @objc_class("NSSwitch") fn nsswitch() -> ObjH
     @objc_class("NSTextField") fn nstextfield() -> ObjH
-    @objc("labelWithString:") fn label_with_string(cls: ObjH, text: ObjH) -> ObjH
     @objc("wrappingLabelWithString:") fn wrapping_label_with_string(cls: ObjH, text: ObjH) -> ObjH
-    @objc_class("NSImageView") fn nsimageview() -> ObjH
     @objc_class("NSFont") fn nsfont() -> ObjH
     @objc("systemFontOfSize:") fn system_font(cls: ObjH, size: f64) -> ObjH
     @objc("boldSystemFontOfSize:") fn bold_system_font(cls: ObjH, size: f64) -> ObjH
     @objc_class("NSColor") fn nscolor() -> ObjH
-    @objc("secondaryLabelColor") fn color_secondary(cls: ObjH) -> ObjH
-    @objc("tertiaryLabelColor") fn color_tertiary(cls: ObjH) -> ObjH
-    @objc("systemRedColor") fn color_red(cls: ObjH) -> ObjH
     @objc("textColor") fn color_text(cls: ObjH) -> ObjH
     @objc("textBackgroundColor") fn color_text_background(cls: ObjH) -> ObjH
-    @objc("setState:") fn control_set_state(obj: ObjH, state: i64)
-    @objc("state") fn control_state(obj: ObjH) -> i64
-    @objc("setEnabled:") fn control_set_enabled(obj: ObjH, value: u8)
-    @objc("setHidden:") fn control_set_hidden(obj: ObjH, value: u8)
-    @objc("setStringValue:") fn control_set_string(obj: ObjH, text: ObjH)
     @objc("setFont:") fn control_set_font(obj: ObjH, font: ObjH)
     @objc("setTextColor:") fn control_set_text_color(obj: ObjH, color: ObjH)
-    @objc("setAlignment:") fn control_set_alignment(obj: ObjH, alignment: i64)
     @objc("setSelectable:") fn control_set_selectable(obj: ObjH, value: u8)
     @objc("setKeyEquivalent:") fn control_set_key_equivalent(obj: ObjH, key: ObjH)
-    @objc("setBordered:") fn control_set_bordered(obj: ObjH, value: u8)
-    @objc("setButtonType:") fn control_set_button_type(obj: ObjH, kind: i64)
-    @objc("setBezelStyle:") fn control_set_bezel_style(obj: ObjH, style: i64)
-    @objc("setImage:") fn control_set_image(obj: ObjH, image: ObjH)
-    @objc("setImageScaling:") fn control_set_image_scaling(obj: ObjH, scaling: i64)
 }
 
 // MARK: - Utility wrappers
@@ -262,20 +237,30 @@ pub fn selector_or_empty(name: str) -> objc.ObjcSel needs { objc.Runtime, std.me
 
 pub fn nsstring(text: str) -> Result<ObjH, std.Malformed> needs { FoundationRaw, std.mem.Arena } {
     let c = try { std.ffi.CStr.from_str(text)? } catch { e => return .Err(e) }
-    .Ok(FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), c))
+    match FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), c) {
+        .Some(s) => .Ok(s)
+        .None => .Err(std.Malformed { at: 0 })
+    }
+}
+
+priv fn empty_nsstring() -> ObjH needs { FoundationRaw } {
+    match FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), std.ffi.cstr_static("")) {
+        .Some(s) => s
+        .None => FoundationRaw.init(FoundationRaw.alloc(FoundationRaw.nsstring()))
+    }
 }
 
 pub fn nsstring_or_empty(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     match nsstring(text) {
         .Ok(s) => s
-        .Err(_) => FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), std.ffi.cstr_static(""))
+        .Err(_) => empty_nsstring()
     }
 }
 
 pub fn nsstring_static(text: str) -> ObjH needs { FoundationRaw, std.mem.Arena } {
     match nsstring(text) {
         .Ok(s) => s
-        .Err(_) => FoundationRaw.string_with_utf8(FoundationRaw.nsstring(), std.ffi.cstr_static(""))
+        .Err(_) => empty_nsstring()
     }
 }
 
@@ -283,7 +268,10 @@ pub fn objc_to_str(s: ObjH) -> str needs { FoundationRaw, std.mem.Arena } {
     if s.is_none() {
         return ""
     }
-    let c = FoundationRaw.utf8_string(s)
+    let c = match FoundationRaw.utf8_string(s) {
+        .Some(value) => value
+        .None => return ""
+    }
     try {
         std.ffi.CStr.to_str(c)?
     } catch {
@@ -396,10 +384,6 @@ pub fn bundle_resource_path() -> str needs { FoundationRaw, std.mem.Arena } {
         .Some(p) => objc_to_str(p)
         .None => ""
     }
-}
-
-pub fn current_user_name() -> str needs { FoundationRaw, std.mem.Arena } {
-    objc_to_str(FoundationRaw.ns_user_name())
 }
 
 pub fn app_version() -> str needs { FoundationRaw, std.mem.Arena } {

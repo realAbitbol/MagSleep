@@ -23,8 +23,6 @@ pub const MENU_TAG_COFFEE: i64 = 8
 pub const MENU_TAG_ABOUT: i64 = 9
 pub const MENU_TAG_QUIT: i64 = 10
 pub const MENU_TAG_AGENT_NOTIFICATIONS: i64 = 11
-pub const ONBOARDING_TAG_SLEEP: i64 = 20
-pub const ONBOARDING_TAG_ALWAYS_OFF: i64 = 21
 
 pub const TIP_SLEEP: str = "Turn LED off on sleep, restore on wake"
 pub const TIP_ALWAYS_OFF: str = "Keep LED off at all times"
@@ -51,17 +49,8 @@ pub const UNINSTALL_TITLE: str = "Uninstall MagSleep"
 pub const UNINSTALL_INFO: str = "This will remove the helper and restore the MagSafe LED to macOS control. This action cannot be undone."
 pub const RECONNECT_TITLE: str = "Helper not running"
 pub const RECONNECT_INFO: str = "MagSleep can't reach the helper. Reconnect it to keep controlling the LED?"
-pub const LAUNCH_PROMPT_TITLE: str = "Launch at Login?"
-pub const LAUNCH_PROMPT_INFO: str = "Launch MagSleep at login so it can manage your MagSafe LED automatically?"
 pub const UPDATE_PROMPT_TITLE: str = "Outdated Helper Detected"
 pub const UPDATE_PROMPT_INFO: str = "The installed helper is outdated. MagSleep requires the helper to be updated to function properly."
 pub const REINSTALL_TITLE: str = "Can't connect to helper"
 pub const REINSTALL_INFO: str = "MagSleep installed the helper but can't reach it. Reinstalling usually fixes this — you will be asked for your admin password."
-
-pub const ONBOARDING_TITLE: str = "Welcome to MagSleep"
-pub const ONBOARDING_SUBTITLE: str = "Turn the MagSafe LED off while your Mac sleeps — or keep it off completely."
-pub const ONBOARDING_CANCEL: str = "Cancel & Quit"
-
-pub const LAUNCH_PROMPT_KEY: str = "LaunchAtLoginPromptShown"
-pub const BUNDLE_ID: str = "com.magsleep.MagSleep"
 pub const COFFEE_URL: str = magsleep.core.COFFEE_URL

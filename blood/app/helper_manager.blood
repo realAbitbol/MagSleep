@@ -70,30 +70,52 @@ pub fn is_cancellation(detail: str) -> bool {
     detail.contains("User canceled")
         || detail.contains("User cancelled")
         || detail.contains("(-128)")
-        || detail.contains("-128")
 }
 
-pub fn helper_install_args(resources: str, user: str, revision: str) -> Vec<str> {
+pub fn helper_install_args(resources: str, revision: str) -> Vec<str> {
     let args = Vec.new()
     args.push(resources.clone())
-    args.push(user.clone())
     args.push(revision.clone())
     args
 }
 
 pub fn run_install_script() -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, std.sys.Process } {
-    let args = helper_install_args(bundle_resource_path(), current_user_name(), bundled_revision())
+    let args = helper_install_args(bundle_resource_path(), bundled_revision())
     run_privileged_script("install-helper.sh", args)
 }
 
 pub fn run_uninstall_script() -> (bool, str) needs { std.mem.Arena, magsleep.core.PosixSys, FoundationRaw, std.sys.Process } {
-    let args = Vec.new()
-    args.push(bundle_resource_path())
-    args.push(current_user_name())
-    run_privileged_script("uninstall-helper.sh", args)
+    run_privileged_script("uninstall-helper.sh", Vec.new())
 }
 
-pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Signals, std.sys.Clock } {
+pub fn schedule_uninstall_cleanup() needs {
+    std.mem.Arena,
+    std.sys.Env,
+    std.sys.Process,
+    magsleep.core.PosixSys,
+    FoundationRaw,
+    AppObjCRaw,
+} {
+    let home = match std.sys.Env.var("HOME") {
+        .Some(value) => value,
+        .None => return
+    }
+    let script_path = "${bundle_resource_path()}/uninstall-cleanup.sh"
+    if !magsleep.core.path_exists(script_path) {
+        return
+    }
+    let args = Vec.new()
+    args.push("-c")
+    args.push("/usr/bin/nohup /bin/sh \"$1\" \"$2\" \"$3\" \"$4\" </dev/null >/dev/null 2>&1 &")
+    args.push("/bin/sh")
+    args.push(script_path)
+    args.push("${AppObjCRaw.getpid()}")
+    args.push(home)
+    args.push(bundle_path())
+    let _ = magsleep.core.run_bounded_process("/bin/sh", args, 2.0)
+}
+
+pub fn confirm_connection() -> bool needs { magsleep.core.PosixSys, std.sys.Clock } {
     let attempts: u64 = 15
     for _ in 0..attempts {
         if magsleep.core.probe_default() {

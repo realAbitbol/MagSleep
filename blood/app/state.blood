@@ -3,7 +3,6 @@ namespace magsleep.app
 
 @derive(Copy, Eq)
 pub struct HelperFingerprint {
-    pub known: bool = false
     pub ino: u64 = 0
     pub size: i64 = 0
     pub mtime_sec: i64 = 0
@@ -13,7 +12,6 @@ pub struct HelperFingerprint {
 pub fn helper_fingerprint() -> HelperFingerprint needs { magsleep.core.PosixSys } {
     match magsleep.core.stat_path(magsleep.core.HELPER_BINARY_PATH) {
         .Some(st) => HelperFingerprint {
-            known: true,
             ino: st.ino,
             size: st.size,
             mtime_sec: st.mtime.sec,
@@ -85,8 +83,6 @@ pub struct AppContext {
     pub status_item: ObjH = ObjH {}
     pub menu: ObjH = ObjH {}
     pub target: ObjH = ObjH {}
-    pub app_delegate: ObjH = ObjH {}
-    pub timer: ObjH = ObjH {}
     pub update_controller: ObjH = ObjH {}
     pub version_item: ObjH = ObjH {}
     pub sleep_item: ObjH = ObjH {}
@@ -101,6 +97,7 @@ pub struct AppContext {
     pub mode: magsleep.core.OperationMode = .Sleep
     pub magsafe_connected: bool = true
     pub is_installing: bool = false
+    pub is_uninstalling: bool = false
     pub waiting_for_daemon: bool = false
     pub needs_upgrade: bool = false
     pub upgrade_known: bool = false
@@ -112,29 +109,14 @@ pub struct AppContext {
     pub is_command_pending: bool = false
     pub pending_startup: bool = false
     pub pending_recovery: bool = false
-    pub onboarding_active: bool = false
     pub agent_window: ObjH = ObjH {}
-    pub onboarding_window: ObjH = ObjH {}
-    pub onboarding_sleep_button: ObjH = ObjH {}
-    pub onboarding_always_button: ObjH = ObjH {}
-    pub onboarding_launch_switch: ObjH = ObjH {}
-    pub onboarding_install_button: ObjH = ObjH {}
-    pub onboarding_cancel_button: ObjH = ObjH {}
-    pub onboarding_status_label: ObjH = ObjH {}
-    pub onboarding_mode: magsleep.core.OperationMode = .Sleep
-    pub onboarding_allows_close: bool = false
     pub recovery_started_ms: u64 = 0
     pub state_addr: u64 = 0
-    pub pending_op: u32 = 0
-    pub pending_onboarding: bool = false
-    pub pending_launch_choice: bool = false
-    pub pending_mode: magsleep.core.OperationMode = .Sleep
     pub last_probe_ms: u64 = 0
     pub last_config_mtime: i64 = 0
     pub last_config_mtime_nsec: i64 = 0
     pub error_text_buf: [u8; 1024] = [0; 1024]
     pub error_text_len: u64 = 0
-    pub operation_cancelled: bool = false
     pub status_icon_symbol_buf: [u8; 64] = [0; 64]
     pub status_icon_symbol_len: u64 = 0
     pub status_icon_tooltip_buf: [u8; 128] = [0; 128]
@@ -188,8 +170,6 @@ pub fn merge_context(original: AppContext, updated: AppContext, mut current: App
     if obj_changed(original.status_item, updated.status_item) { current.status_item = updated.status_item }
     if obj_changed(original.menu, updated.menu) { current.menu = updated.menu }
     if obj_changed(original.target, updated.target) { current.target = updated.target }
-    if obj_changed(original.app_delegate, updated.app_delegate) { current.app_delegate = updated.app_delegate }
-    if obj_changed(original.timer, updated.timer) { current.timer = updated.timer }
     if obj_changed(original.update_controller, updated.update_controller) { current.update_controller = updated.update_controller }
     if obj_changed(original.version_item, updated.version_item) { current.version_item = updated.version_item }
     if obj_changed(original.sleep_item, updated.sleep_item) { current.sleep_item = updated.sleep_item }
@@ -204,6 +184,7 @@ pub fn merge_context(original: AppContext, updated: AppContext, mut current: App
     if original.mode != updated.mode { current.mode = updated.mode }
     if original.magsafe_connected != updated.magsafe_connected { current.magsafe_connected = updated.magsafe_connected }
     if original.is_installing != updated.is_installing { current.is_installing = updated.is_installing }
+    if original.is_uninstalling != updated.is_uninstalling { current.is_uninstalling = updated.is_uninstalling }
     if original.waiting_for_daemon != updated.waiting_for_daemon { current.waiting_for_daemon = updated.waiting_for_daemon }
     if original.needs_upgrade != updated.needs_upgrade { current.needs_upgrade = updated.needs_upgrade }
     if original.upgrade_known != updated.upgrade_known { current.upgrade_known = updated.upgrade_known }
@@ -215,23 +196,9 @@ pub fn merge_context(original: AppContext, updated: AppContext, mut current: App
     if original.is_command_pending != updated.is_command_pending { current.is_command_pending = updated.is_command_pending }
     if original.pending_startup != updated.pending_startup { current.pending_startup = updated.pending_startup }
     if original.pending_recovery != updated.pending_recovery { current.pending_recovery = updated.pending_recovery }
-    if original.onboarding_active != updated.onboarding_active { current.onboarding_active = updated.onboarding_active }
     if obj_changed(original.agent_window, updated.agent_window) { current.agent_window = updated.agent_window }
-    if obj_changed(original.onboarding_window, updated.onboarding_window) { current.onboarding_window = updated.onboarding_window }
-    if obj_changed(original.onboarding_sleep_button, updated.onboarding_sleep_button) { current.onboarding_sleep_button = updated.onboarding_sleep_button }
-    if obj_changed(original.onboarding_always_button, updated.onboarding_always_button) { current.onboarding_always_button = updated.onboarding_always_button }
-    if obj_changed(original.onboarding_launch_switch, updated.onboarding_launch_switch) { current.onboarding_launch_switch = updated.onboarding_launch_switch }
-    if obj_changed(original.onboarding_install_button, updated.onboarding_install_button) { current.onboarding_install_button = updated.onboarding_install_button }
-    if obj_changed(original.onboarding_cancel_button, updated.onboarding_cancel_button) { current.onboarding_cancel_button = updated.onboarding_cancel_button }
-    if obj_changed(original.onboarding_status_label, updated.onboarding_status_label) { current.onboarding_status_label = updated.onboarding_status_label }
-    if original.onboarding_mode != updated.onboarding_mode { current.onboarding_mode = updated.onboarding_mode }
-    if original.onboarding_allows_close != updated.onboarding_allows_close { current.onboarding_allows_close = updated.onboarding_allows_close }
     if original.recovery_started_ms != updated.recovery_started_ms { current.recovery_started_ms = updated.recovery_started_ms }
     if original.state_addr != updated.state_addr { current.state_addr = updated.state_addr }
-    if original.pending_op != updated.pending_op { current.pending_op = updated.pending_op }
-    if original.pending_onboarding != updated.pending_onboarding { current.pending_onboarding = updated.pending_onboarding }
-    if original.pending_launch_choice != updated.pending_launch_choice { current.pending_launch_choice = updated.pending_launch_choice }
-    if original.pending_mode != updated.pending_mode { current.pending_mode = updated.pending_mode }
     if original.last_probe_ms != updated.last_probe_ms { current.last_probe_ms = updated.last_probe_ms }
     if original.last_config_mtime != updated.last_config_mtime { current.last_config_mtime = updated.last_config_mtime }
     if original.last_config_mtime_nsec != updated.last_config_mtime_nsec { current.last_config_mtime_nsec = updated.last_config_mtime_nsec }
@@ -239,7 +206,6 @@ pub fn merge_context(original: AppContext, updated: AppContext, mut current: App
         for i in 0..1024 { current.error_text_buf[i] = updated.error_text_buf[i] }
     }
     if original.error_text_len != updated.error_text_len { current.error_text_len = updated.error_text_len }
-    if original.operation_cancelled != updated.operation_cancelled { current.operation_cancelled = updated.operation_cancelled }
     if !bytes_eq_64(original.status_icon_symbol_buf, updated.status_icon_symbol_buf) {
         for i in 0..64 { current.status_icon_symbol_buf[i] = updated.status_icon_symbol_buf[i] }
     }
@@ -355,6 +321,9 @@ pub fn read_config() -> magsleep.core.DaemonConfig needs { magsleep.core.PosixSy
 }
 
 pub fn status_title(state: AppContext) -> str {
+    if state.is_uninstalling {
+        return "Uninstalling helper…"
+    }
     if state.is_installing {
         return "Installing helper…"
     }
@@ -381,7 +350,7 @@ pub fn status_title(state: AppContext) -> str {
 }
 
 pub fn status_symbol(state: AppContext) -> str {
-    if state.is_installing || state.waiting_for_daemon {
+    if state.is_installing || state.is_uninstalling || state.waiting_for_daemon {
         return "hourglass"
     }
     if !state.installed || !state.loaded {
@@ -415,11 +384,10 @@ pub fn launch_at_login_enabled() -> bool needs { ServiceManagementRaw } {
 pub fn set_launch_at_login(enabled: bool) -> Result<(), bool> needs { ServiceManagementRaw } {
     match ServiceManagementRaw.main_app(ServiceManagementRaw.smappservice()) {
         .Some(service) => {
-            let err = std.ffi.Ptr.null<u8>()
             let ok = if enabled {
-                ServiceManagementRaw.register_app(service, err)
+                ServiceManagementRaw.register_app(service, .None)
             } else {
-                ServiceManagementRaw.unregister_app(service, err)
+                ServiceManagementRaw.unregister_app(service, .None)
             }
             if ok != 0u8 { .Ok(()) } else { .Err(false) }
         }
@@ -428,7 +396,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), bool> needs { ServiceMan
 }
 
 pub fn apply_menu_state(mut state: AppContext) -> AppContext needs { AppKitRaw, ButtonRaw, FoundationRaw, std.mem.Arena } {
-    let actionable = !state.is_installing && !state.waiting_for_daemon && !state.is_refreshing && !state.is_command_pending
+    let actionable = !state.is_installing && !state.is_uninstalling && !state.waiting_for_daemon && !state.is_refreshing && !state.is_command_pending
 
     // Exclusive operation mode checkmarks.
     set_item_state(state.sleep_item, state.installed && state.mode == .Sleep)

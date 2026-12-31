@@ -16,7 +16,7 @@ Closes #
 
 - [ ] Changes privileged helper installation, uninstallation, or update flow
 - [ ] Changes helper behavior, socket protocol, config, or SMC access
-- [ ] Changes user-visible menu, onboarding, alert, AppleScript, or update behavior
+- [ ] Changes user-visible menu, alert, AppleScript, or update behavior
 - [ ] Changes accessibility behavior or `ACCESSIBILITY.md`
 - [ ] Documentation updated where needed
 - [ ] No release version bump or tag in this PR

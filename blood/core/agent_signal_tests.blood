@@ -50,6 +50,16 @@ test "agent needs-input signal persists until cleared or five minutes" {
     assert state.color_at(800_000).is_none()
 }
 
+test "agent signal is not shown while the system is asleep" {
+    let state = AgentSignalState.default()
+    state.set_needs_input(1_000)
+    assert state.led_color_at(1_000, true).is_none()
+    assert state.led_color_at(1_000, false) == .Some(.Amber)
+    state.set_done(2_000)
+    assert state.led_color_at(2_000, true).is_none()
+    assert state.led_color_at(2_000, false) == .Some(.Green)
+}
+
 test "done is transient over waiting needs-input and resumes amber" {
     let state = AgentSignalState.default()
     state.set_needs_input(1_000)

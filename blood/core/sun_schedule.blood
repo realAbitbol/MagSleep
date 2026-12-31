@@ -92,9 +92,7 @@ priv fn extract_sun_line(text: str, key: str) -> Option<i64> {
     .None
 }
 
-pub struct DayNight {}
-
-pub fn DayNight.is_night(
+pub fn is_night(
     now_epoch: i64,
     schedule: Option<SunSchedule>,
     fallback_window: Option<(u32, u32)>,
@@ -118,8 +116,4 @@ pub fn DayNight.is_night(
             .None => false,
         },
     }
-}
-
-pub fn DayNight.is_night_default(now_epoch: i64, schedule: Option<SunSchedule>) -> bool needs { PosixSys } {
-    DayNight.is_night(now_epoch, schedule, .Some((20, 7)))
 }
