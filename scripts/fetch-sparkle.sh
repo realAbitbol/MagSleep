@@ -11,9 +11,22 @@ cd "$(dirname "$0")/.."
 CACHE=".build/sparkle"
 STAMP="$CACHE/.version"
 STAMP_VALUE="$SPARKLE_VERSION $SPARKLE_SHA256"
-if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$STAMP_VALUE" ] \
-    && [ -d "$CACHE/Sparkle.framework" ] && [ -x "$CACHE/bin/generate_appcast" ] \
-    && /usr/bin/codesign --verify --deep --strict "$CACHE/Sparkle.framework" >/dev/null 2>&1; then
+sha256_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+cache_is_valid() {
+    [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$STAMP_VALUE" ] \
+        && [ -d "$CACHE/Sparkle.framework" ] && [ -x "$CACHE/bin/generate_appcast" ] || return 1
+    if [ -x /usr/bin/codesign ]; then
+        /usr/bin/codesign --verify --deep --strict "$CACHE/Sparkle.framework" >/dev/null 2>&1 || return 1
+    fi
+    return 0
+}
+if cache_is_valid; then
     echo "sparkle $SPARKLE_VERSION cached in $CACHE"
     exit 0
 fi
@@ -24,7 +37,7 @@ archive="$tmp/Sparkle-${SPARKLE_VERSION}.tar.xz"
 
 echo "fetching Sparkle $SPARKLE_VERSION"
 curl -fsSL --retry 5 --retry-delay 2 "$SPARKLE_URL" -o "$archive"
-actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
+actual="$(sha256_file "$archive")"
 if [ "$actual" != "$SPARKLE_SHA256" ]; then
     echo "error: Sparkle archive checksum mismatch (got $actual, expected $SPARKLE_SHA256)" >&2
     exit 1

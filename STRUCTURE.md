@@ -73,12 +73,12 @@ MagSleep/
 - `scripts/install-helper.sh`, `scripts/uninstall-helper.sh` — bundled runtime admin scripts with clean environment, `/var/run/magsleep-install.lock` directory locking, root-owned staging and rollback on install, staged verification, and uninstall removal/reset.
 - `scripts/uninstall-cleanup.sh` — post-exit user cleanup for preferences, logs, caches, saved state, and the app bundle, with path validation.
 - `scripts/doctor.sh` — read-only diagnostic.
-- `scripts/release.sh`, `scripts/build-dmg.sh`, `scripts/notarize.sh`, `scripts/virustotal-scan.sh`, `scripts/apply-vt-proof.py`, `scripts/verify-sparkle-key.py` (Intel fallback verifier).
+- `scripts/release.sh`, `scripts/build-dmg.sh`, `scripts/notarize.sh`, `scripts/virustotal-scan.sh`, `scripts/apply-vt-proof.py`, `scripts/verify-sparkle-key.py` (Python fallback verifier).
 - `scripts/git-hooks/pre-commit` — runs `blood check`, `blood lint`, `blood test`, and arm64 builds of app/helper/agent.
 
 ## CI
 
-- `.github/workflows/release.yml` — gate (tag ancestry + sensitive-path equality with master) → preflight → build (pinned Blood install, `blood check`/`blood lint`/`blood test`, two clean builds + payload diff) → package (DMG/ZIP/SBOM on Intel) → scan → attest → sign (appcast) → publish; plus attestation-verified feed-repair jobs.
+- `.github/workflows/release.yml` — gate (tag ancestry + sensitive-path equality with master) → preflight → build (pinned Blood install, `blood check`/`blood lint`/`blood test`, two clean builds + payload diff) → package (DMG/ZIP/SBOM on macOS) → scan (Ubuntu) → attest → sign (macOS appcast) → publish; plus attestation-verified feed-repair jobs.
 - `.github/workflows/codeql.yml` — weekly CodeQL for Actions and Python plus a shellcheck job.
 
 ## Conventions

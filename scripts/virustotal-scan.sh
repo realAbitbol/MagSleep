@@ -28,9 +28,16 @@ fi
 
 # The permalink is derivable from the local sha256 alone, so it is computed
 # before the key check — even a skipped scan still yields a proof link.
-SHA="$(shasum -a 256 "$FILE" | awk '{print $1}')"
+sha256_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+SHA="$(sha256_file "$FILE")"
 if ! [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "error: shasum did not return a valid sha256" >&2
+    echo "error: sha256 did not return a valid digest" >&2
     exit 2
 fi
 echo "sha256=$SHA"
@@ -71,7 +78,7 @@ print(lookup(json.loads(sys.argv[1]), sys.argv[2]))
 }
 
 UPLOAD_JSON="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 \
-    --retry 3 --retry-delay 2 -X POST \
+    --retry 2 --retry-delay 2 -X POST \
     -H @- \
     -F "file=@$FILE" \
     "$API/files" 2>/dev/null || true)"
@@ -106,17 +113,24 @@ then
 fi
 
 # Poll until completed. Public API allows 4 req/min; polling every 25s keeps
-# comfortably under it (upload + polls = ~2.4 req/min). The 12-poll cap (~5
-# min) is a safety valve only reachable during a VirusTotal outage — a normal
+# comfortably under it (upload + polls = ~2.4 req/min). The 12-poll cap and
+# wall-clock deadline are safety valves for a VirusTotal outage — a normal
 # analysis finishes in ~1-2 min. Transient network errors yield an empty
 # result: three consecutive empties abort early instead of wasting the window.
 ANALYSIS_ID_URL="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$ANALYSIS_ID")"
 POLLS=12
 EMPTY_IN_A_ROW=0
+DEADLINE=$((SECONDS + 300))
 for _ in $(seq 1 "$POLLS"); do
+    if [ "$SECONDS" -ge "$DEADLINE" ]; then
+        break
+    fi
     sleep 25
-    RESULT="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 30 \
-        --retry 3 --retry-delay 2 \
+    if [ "$SECONDS" -ge "$DEADLINE" ]; then
+        break
+    fi
+    RESULT="$(printf 'x-apikey: %s\n' "$VIRUSTOTAL_API_KEY" | curl -sS --max-time 20 \
+        --retry 1 --retry-delay 1 \
         -H @- \
         "$API/analyses/$ANALYSIS_ID_URL" 2>/dev/null || true)"
     STATUS="$(json_field "$RESULT" "data.attributes.status")"

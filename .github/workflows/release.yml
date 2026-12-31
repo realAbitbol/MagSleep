@@ -30,14 +30,15 @@
 #                   validation step; contents: read)
 #   build         — minimal arm64 job: tests, two clean builds + payload
 #                   comparison, upload app bundle (contents: read, no secrets)
-#   package       — Intel macOS: verify app bundle, build DMG, Sparkle ZIP,
+#   package       — macOS: verify app bundle, build DMG, Sparkle ZIP,
 #                   SPDX SBOM (contents: read, no secrets)
-#   scan          — VirusTotal scan (only VIRUSTOTAL_API_KEY in its step env)
+#   scan          — Ubuntu: VirusTotal scan (only VIRUSTOTAL_API_KEY in its step env)
 #   attest        — Sigstore provenance for DMG, ZIP and SBOM (OIDC/attestations)
 #   sign          — Sparkle appcast signing (only SPARKLE_EDDSA_KEY in its step)
 #   publish       — GitHub Release + appcast/VT proof commit (contents: write)
 #   repair-tools / repair-sign / repair-commit — feed repair when a release
-#                   already exists but master's feed is stale (no rebuild/publish)
+#                   already exists but master's feed is stale (no rebuild/publish;
+#                   repair-tools is Ubuntu, repair-sign is macOS)
 #
 # The gate sets `proceed=false` for both the skip and repair outcomes, so no
 # build/attest/sign/publish job can run when a release already exists, and the
@@ -394,7 +395,7 @@ jobs:
   package:
     needs: [gate, build]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     permissions:
       contents: read
     steps:
@@ -478,7 +479,7 @@ jobs:
   scan:
     needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26-intel
+    runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: read
@@ -579,7 +580,7 @@ jobs:
   sign:
     needs: [gate, package]
     if: needs.gate.outputs.proceed == 'true'
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     environment: release
     permissions:
       contents: read # no write token in the signing job
@@ -593,8 +594,8 @@ jobs:
           name: release-artifacts
           path: dist
 
-      # Fetch the pinned Sparkle tool on this abundant Intel runner instead of
-      # depending on an extra artifact uploaded by the scarce arm64 build job.
+      # Fetch the pinned Sparkle tool on this runner instead of depending on an
+      # extra artifact uploaded by the build job.
       - name: Fetch Sparkle generate_appcast (no secrets)
         run: scripts/fetch-sparkle.sh
 
@@ -828,7 +829,7 @@ jobs:
   repair-tools:
     needs: gate
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-26-intel
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -848,7 +849,7 @@ jobs:
   repair-sign:
     needs: [gate, repair-tools]
     if: needs.gate.outputs.repair == 'true'
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     environment: release
     permissions:
       contents: read

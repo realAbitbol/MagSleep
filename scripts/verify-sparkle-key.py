@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fallback verifier for SPARKLE_EDDSA_KEY -> SUPublicEDKey on non-arm64 hosts.
+"""Fallback verifier for SPARKLE_EDDSA_KEY -> SUPublicEDKey without Blood.
 
 The primary verifier is the Blood `magsleep.verify_key` tool; this pure-Python
-Ed25519 public-key derivation keeps the signing job runnable on Intel macOS
-runners where the arm64 Blood toolchain cannot execute.
+Ed25519 public-key derivation keeps the signing job runnable on macOS runners
+where the Blood toolchain is not installed.
 """
 import base64
 import hashlib
