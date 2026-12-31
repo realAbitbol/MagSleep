@@ -226,12 +226,14 @@ jobs:
   build:
     needs: [gate, preflight]
     if: needs.gate.outputs.proceed == 'true'
-    # Pinned runner (not macos-latest) so the toolchain/linker are stable, and
-    # build-app.sh derives CFBundleVersion + build-info from the commit only,
-    # so the .app payload is reproducible for a given commit + runner. The
-    # DMG/ZIP container timestamps are outside that reproducibility claim;
-    # provenance is also anchored by the Sigstore attestation job.
-    runs-on: xcode-27
+    # macos-latest currently resolves to the GitHub-hosted macOS 26 arm64
+    # image; it is less image-specific than xcode-27 but its major image can
+    # advance over time. build-app.sh derives CFBundleVersion + build-info
+    # from the commit only, so the .app payload is reproducible for a given
+    # commit + runner. The DMG/ZIP container timestamps are outside that
+    # reproducibility claim; provenance is also anchored by the Sigstore
+    # attestation job.
+    runs-on: macos-latest
     permissions:
       contents: read
     steps:
