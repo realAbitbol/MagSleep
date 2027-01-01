@@ -15,7 +15,7 @@ AppleScript feedback, and accessibility reports are all welcome.
 
 ## Project constraints
 
-- MagSleep is written in **Blood 0.0.29** (workspace `workspace.blood`). Do not
+- MagSleep is written in **Blood 0.0.30** (workspace `workspace.blood`). Do not
   add Swift, SwiftLint, Lethen, or SwiftPM sources or dependencies.
 - The app is an arm64 AppKit menu-bar app with custom Objective-C bindings;
   the privileged helper is a root LaunchDaemon. Read
@@ -40,8 +40,8 @@ Requirements:
 - Apple Silicon Mac with a MagSafe 3 MacBook (needed to exercise the physical
   LED; unit tests and builds run without it)
 - macOS 15 or later
-- Xcode Command Line Tools (Clang 16+ and macOS SDK tools such as `codesign`)
-- [Blood 0.0.29](https://blood-lang.org/) on `PATH` (the Makefile assumes
+- Xcode Command Line Tools (Apple Clang 17+ and macOS SDK tools such as `codesign`)
+- [Blood 0.0.30](https://blood-lang.org/) on `PATH` (the Makefile assumes
   `$HOME/.blood/bin`; run `export PATH="$HOME/.blood/bin:$PATH"` after install)
 - Optional: `shellcheck` for shell script changes
 

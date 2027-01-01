@@ -4,7 +4,7 @@
 
 ```
 MagSleep/
-├── workspace.blood            # Blood workspace manifest (toolchain 0.0.29)
+├── workspace.blood            # Blood workspace manifest (toolchain 0.0.30)
 ├── agent_notifications.txt    # AI agent instructions for MagSleep notifications
 ├── package.lock               # Locked dependency metadata
 ├── blood/

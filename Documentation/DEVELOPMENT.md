@@ -1,6 +1,6 @@
 ## Building from source
 
-Building requires **Blood 0.0.29** (`$HOME/.blood/bin/blood`) and Clang 16+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
+Building requires **Blood 0.0.30** (`$HOME/.blood/bin/blood`) and Apple Clang 17+ (Xcode Command Line Tools). Sparkle 2.10.0 is fetched into `.build/sparkle/` by `scripts/fetch-sparkle.sh` (SHA-256 pinned) and loaded at runtime from the app's `Contents/Frameworks`.
 
 ```bash
 git clone <repo-url>

@@ -8,6 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 `make release VERSION=x.y.z` extracts this file's `[x.y.z]` section and uses
 it for the GitHub release body and the in-app Sparkle update notes.
 
+## [1.5.8] - 2027-01-02
+
+### Changed
+
+- Upgraded the pinned Blood toolchain from 0.0.29 to 0.0.30 (requires Apple Clang 17+ on arm64).
+- Updated the Blood 0.0.30 CI install pins, build script/check, and documentation requirements.
+
 ## [1.5.7] - 2027-01-01
 
 ### Changed
