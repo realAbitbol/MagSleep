@@ -5,10 +5,10 @@ Building requires **Blood 0.0.30** (`$HOME/.blood/bin/blood`) and Apple Clang 17
 ```bash
 git clone <repo-url>
 cd MagSleep
-make app VERSION=1.5.7    # build dist/MagSleep.app
+make app VERSION=1.5.8    # build dist/MagSleep.app
 make install              # copy the built app to /Applications
 # or
-make dmg VERSION=1.5.7    # dist/MagSleep-1.5.7.dmg
+make dmg VERSION=1.5.8    # dist/MagSleep-1.5.8.dmg
 ```
 
 ## Build targets
