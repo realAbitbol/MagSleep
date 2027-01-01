@@ -14,6 +14,7 @@ it for the GitHub release body and the in-app Sparkle update notes.
 
 - Upgraded the pinned Blood toolchain from 0.0.29 to 0.0.30 (requires Apple Clang 17+ on arm64).
 - Updated the Blood 0.0.30 CI install pins, build script/check, and documentation requirements.
+- VirusTotal scan of the DMG: [1 malicious / 74 engines](https://www.virustotal.com/gui/file/de47381b5bf17ba6a2fd85a6fea929c83f7e26fb1d70057670c8879422a4b178/detection)
 
 ## [1.5.7] - 2027-01-01
 
